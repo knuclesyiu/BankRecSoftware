@@ -26,12 +26,13 @@ export class UploadTemplate {
   remark2Column?: string;
   remark3Column?: string;
 
-  // Ledger Keys
+  // Dynamic Identification Keys for Multi-Account Upload
+  identificationColumns?: { csvHeader: string; accountProperty: string }[];
+
+  // Legacy/Fallback Keys (kept for backward compatibility in code references)
   entityCodeColumn?: string;
   ledgerCodeColumn?: string;
   currencyColumn?: string;
-
-  // Bank Keys
   bankNameColumn?: string;
   accountNumberColumn?: string;
 
@@ -77,4 +78,5 @@ export class MatchRule {
   name: string;
   conditions: MatchCondition[];
   priority: number;
+  bankAccountId?: string; // Optional: if null, applies to all accounts
 }

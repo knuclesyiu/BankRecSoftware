@@ -1,6 +1,7 @@
 import { Injectable } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
 import { BehaviorSubject, Observable } from "rxjs";
+import { tap } from "rxjs/operators";
 import { environment } from "../../environment";
 import {
   Transaction,
@@ -58,7 +59,7 @@ export class ReconService {
       .subscribe((data) => this.transactionsSubject.next(data || []));
 
     this.http
-      .get<ReconReport[]>(`${environment.apiUrl}/api/store/reconReports`)
+      .get<ReconReport[]>(`${environment.apiUrl}/api/reports`)
       .subscribe((data) => this.reportsSubject.next(data || []));
 
     this.http
@@ -71,9 +72,10 @@ export class ReconService {
   }
 
   // --- Helper to save data ---
-  private saveData(key: string, data: any) {
-    this.http.post(`${environment.apiUrl}/api/store/${key}`, data).subscribe();
-  }
+  // DEPRECATED: Do not use. Use specific REST methods instead.
+  // private saveData(key: string, data: any) {
+  //   this.http.post(`${environment.apiUrl}/api/store/${key}`, data).subscribe();
+  // }
 
   private generateDummyAccounts(): BankAccount[] {
     const accounts = [];
@@ -88,7 +90,7 @@ export class ReconService {
   }
 
   public generateDummyData(accountId: string) {
-    const transactions = this.transactionsValue;
+    const transactions: Transaction[] = [];
     const startDate = new Date();
     startDate.setMonth(startDate.getMonth() - 1);
     const importId = `Import ${new Date().toLocaleString()}`;
@@ -165,7 +167,7 @@ export class ReconService {
       });
     }
 
-    this.updateTransactions(transactions);
+    this.addTransactions(transactions).subscribe();
   }
 
   public get transactionsValue(): Transaction[] {
@@ -181,30 +183,40 @@ export class ReconService {
   }
 
   updateTransaction(transaction: Transaction) {
-    const transactions = this.transactionsValue;
-    const index = transactions.findIndex((x) => x.id === transaction.id);
-    transactions[index] = transaction;
-    this.updateTransactions(transactions);
+    return this.http
+      .put(
+        `${environment.apiUrl}/api/transactions/${transaction.id}`,
+        transaction
+      )
+      .pipe(
+        tap(() => {
+          const transactions = this.transactionsValue;
+          const index = transactions.findIndex((x) => x.id === transaction.id);
+          if (index !== -1) {
+            transactions[index] = transaction;
+            this.transactionsSubject.next([...transactions]);
+          }
+        })
+      )
+      .subscribe();
   }
 
-  clearTransactions(accountId: string) {
-    let transactions = this.transactionsValue;
-    transactions = transactions.filter((t) => t.bankAccountId !== accountId);
-    this.updateTransactions(transactions);
-  }
+  // clearTransactions is now handled by the RESTful method below
 
   matchTransactions(ids: string[]) {
-    const transactions = this.transactionsValue;
+    const transactions = [...this.transactionsValue];
     const matchId = (Math.random() * 100000).toString();
+    const modified: Transaction[] = [];
 
     ids.forEach((id) => {
       const index = transactions.findIndex((x) => x.id === id);
       if (index !== -1) {
         transactions[index].matched = true;
         transactions[index].matchId = matchId;
+        modified.push(transactions[index]);
       }
     });
-    this.updateTransactions(transactions);
+    this.updateTransactionsBatch(modified).subscribe();
   }
 
   autoMatch(accountId: string) {
@@ -217,7 +229,10 @@ export class ReconService {
     const bank = accountTransactions.filter((t) => t.source === "bank");
 
     let matchCount = 0;
-    const rules = this.matchRulesValue.sort((a, b) => a.priority - b.priority);
+    const modified: Transaction[] = [];
+    const rules = this.matchRulesValue
+      .filter((r) => !r.bankAccountId || r.bankAccountId === accountId)
+      .sort((a, b) => a.priority - b.priority);
 
     // If no rules, return -1 to indicate no logic exists
     if (rules.length === 0) {
@@ -273,6 +288,7 @@ export class ReconService {
               c.matched = true;
               bank[bIndex].matched = true;
               matchCount++;
+              modified.push(mainC, mainB);
               break; // Stop checking rules for this transaction
             }
           }
@@ -281,7 +297,7 @@ export class ReconService {
     }
 
     if (matchCount > 0) {
-      this.updateTransactions(transactions);
+      this.updateTransactionsBatch(modified).subscribe();
     }
     return matchCount;
   }
@@ -294,94 +310,134 @@ export class ReconService {
     return "";
   }
 
-  addTransaction(transaction: Transaction) {
-    const transactions = this.transactionsValue;
-    transaction.id = (Math.random() * 100000).toString();
-    transactions.push(transaction);
-    this.updateTransactions(transactions);
-  }
-
-  addTransactions(newTransactions: Transaction[]) {
-    const transactions = this.transactionsValue;
-    newTransactions.forEach((t) => {
-      t.id = (Math.random() * 1000000).toString();
-    });
-    transactions.push(...newTransactions);
-    this.updateTransactions(transactions);
+  addTransactions(transactions: Transaction[]) {
+    return this.http
+      .post(`${environment.apiUrl}/api/transactions/batch`, transactions)
+      .pipe(
+        tap(() => {
+          const current = this.transactionsSubject.value;
+          this.transactionsSubject.next([...current, ...transactions]);
+        })
+      );
   }
 
   unmatchTransactions(matchId: string) {
     const transactions = this.transactionsValue;
-    transactions.forEach((t) => {
-      if (t.matchId === matchId) {
-        t.matched = false;
-        t.matchId = undefined;
-      }
+    const group = transactions.filter((t) => t.matchId === matchId);
+
+    const manualIds = group
+      .filter((t) => t.creationMethod === "manual")
+      .map((t) => t.id);
+    const others = group.filter((t) => t.creationMethod !== "manual");
+
+    // 1. Delete manual transactions
+    if (manualIds.length > 0) {
+      this.http
+        .post(`${environment.apiUrl}/api/transactions/batch/delete`, {
+          ids: manualIds,
+        })
+        .pipe(
+          tap(() => {
+            const current = this.transactionsSubject.value;
+            this.transactionsSubject.next(
+              current.filter((t) => !manualIds.includes(t.id))
+            );
+          })
+        )
+        .subscribe();
+    }
+
+    // 2. Update others to unmatched
+    others.forEach((t) => {
+      t.matched = false;
+      t.matchId = undefined;
     });
-    this.updateTransactions(transactions);
+
+    if (others.length > 0) {
+      this.updateTransactionsBatch(others).subscribe();
+    }
   }
 
   unmatchTransactionsBulk(matchIds: string[]) {
     const transactions = this.transactionsValue;
     const matchIdsSet = new Set(matchIds);
+    const modified: Transaction[] = [];
+
     transactions.forEach((t) => {
       if (t.matchId && matchIdsSet.has(t.matchId)) {
         t.matched = false;
         t.matchId = undefined;
+        modified.push(t);
       }
     });
-    this.updateTransactions(transactions);
+
+    if (modified.length > 0) {
+      this.updateTransactionsBatch(modified).subscribe();
+    }
   }
 
   deleteImport(importId: string) {
-    let transactions = this.transactionsValue;
+    // Optimistic update
+    const current = this.transactionsSubject.value;
+    const transactionsToDelete = current.filter((t) => t.importId === importId);
 
-    // Find transactions to delete
-    const transactionsToDelete = transactions.filter(
-      (t) => t.importId === importId
-    );
-
-    // Find affected match IDs
+    // Find affected match IDs to unmatch remaining partners
     const affectedMatchIds = new Set(
       transactionsToDelete
         .filter((t) => t.matched && t.matchId)
         .map((t) => t.matchId as string)
     );
 
-    // Remove transactions
-    transactions = transactions.filter((t) => t.importId !== importId);
+    // Remove from local state
+    const remaining = current.filter((t) => t.importId !== importId);
 
-    // Unmatch remaining transactions that were part of affected groups
+    // Unmatch partners
+    const modified: Transaction[] = [];
     if (affectedMatchIds.size > 0) {
-      transactions.forEach((t) => {
+      remaining.forEach((t) => {
         if (t.matched && t.matchId && affectedMatchIds.has(t.matchId)) {
           t.matched = false;
           t.matchId = undefined;
+          modified.push(t);
         }
       });
     }
 
-    this.updateTransactions(transactions);
+    this.transactionsSubject.next(remaining);
+
+    // Call API to delete import
+    this.http
+      .delete(
+        `${environment.apiUrl}/api/transactions/batch/clear?importId=${importId}`
+      )
+      .subscribe(() => {
+        // After delete, update the unmatched partners
+        if (modified.length > 0) {
+          this.updateTransactionsBatch(modified).subscribe();
+        }
+      });
   }
 
   deleteTransaction(id: string) {
-    let transactions = this.transactionsValue;
+    const transactions = this.transactionsValue;
     const transactionToDelete = transactions.find((t) => t.id === id);
     if (!transactionToDelete) return;
 
     // If matched, we need to unmatch the group
     if (transactionToDelete.matched && transactionToDelete.matchId) {
-      const matchId = transactionToDelete.matchId;
-      transactions.forEach((t) => {
-        if (t.matchId === matchId) {
-          t.matched = false;
-          t.matchId = undefined;
-        }
-      });
+      this.unmatchTransactions(transactionToDelete.matchId);
     }
 
-    transactions = transactions.filter((t) => t.id !== id);
-    this.updateTransactions(transactions);
+    // Call API
+    this.http
+      .delete(`${environment.apiUrl}/api/transactions/${id}`)
+      .pipe(
+        tap(() => {
+          const current = this.transactionsSubject.value;
+          this.transactionsSubject.next(current.filter((t) => t.id !== id));
+        })
+      )
+      .subscribe();
   }
 
   getImports(accountId: string): any[] {
@@ -409,33 +465,181 @@ export class ReconService {
     return Array.from(importMap.values());
   }
 
+  // --- RESTful Methods for Templates ---
+
   saveTemplate(template: UploadTemplate) {
     const templates = this.templatesValue;
-    const index = templates.findIndex((x) => x.id === template.id);
-    if (index !== -1) {
-      templates[index] = template;
+    const exists = templates.find((x) => x.id === template.id);
+
+    if (exists) {
+      return this.http
+        .put(`${environment.apiUrl}/api/templates/${template.id}`, template)
+        .pipe(
+          tap(() => {
+            const index = templates.findIndex((x) => x.id === template.id);
+            if (index !== -1) {
+              templates[index] = template;
+              this.templatesSubject.next([...templates]);
+            }
+          })
+        );
     } else {
-      template.id = (Math.random() * 10000).toString();
-      templates.push(template);
+      return this.http
+        .post(`${environment.apiUrl}/api/templates`, template)
+        .pipe(
+          tap(() => {
+            this.templatesSubject.next([...templates, template]);
+          })
+        );
     }
-    this.saveData("uploadTemplates", templates);
-    this.templatesSubject.next(templates);
   }
 
-  saveBankAccounts(accounts: BankAccount[]) {
-    this.saveData("bankAccounts", accounts);
-    this.bankAccountsSubject.next(accounts);
+  deleteTemplate(id: string) {
+    return this.http.delete(`${environment.apiUrl}/api/templates/${id}`).pipe(
+      tap(() => {
+        const current = this.templatesSubject.value;
+        this.templatesSubject.next(current.filter((x) => x.id !== id));
+      })
+    );
   }
 
-  saveMatchRules(rules: MatchRule[]) {
-    this.saveData("matchRules", rules);
-    this.matchRulesSubject.next(rules);
+  // --- RESTful Methods for Transactions ---
+
+  addTransaction(transaction: Transaction) {
+    return this.http
+      .post(`${environment.apiUrl}/api/transactions`, transaction)
+      .pipe(
+        tap(() => {
+          const current = this.transactionsSubject.value;
+          this.transactionsSubject.next([...current, transaction]);
+        })
+      );
   }
 
-  private updateTransactions(transactions: Transaction[]) {
-    this.saveData("transactions", transactions);
-    this.transactionsSubject.next(transactions);
+  updateTransactionsBatch(transactions: Transaction[]) {
+    return this.http
+      .put(`${environment.apiUrl}/api/transactions/batch/update`, transactions)
+      .pipe(
+        tap(() => {
+          const current = this.transactionsSubject.value;
+          transactions.forEach((t) => {
+            const index = current.findIndex((x) => x.id === t.id);
+            if (index !== -1) {
+              current[index] = t;
+            }
+          });
+          this.transactionsSubject.next([...current]);
+        })
+      );
   }
+
+  clearTransactions(accountId: string) {
+    return this.http
+      .delete(
+        `${environment.apiUrl}/api/transactions/batch/clear?accountId=${accountId}`
+      )
+      .pipe(
+        tap(() => {
+          const current = this.transactionsSubject.value;
+          this.transactionsSubject.next(
+            current.filter((x) => x.bankAccountId !== accountId)
+          );
+        })
+      )
+      .subscribe(); // Subscribe immediately as this is usually a fire-and-forget from UI
+  }
+
+  // saveBankAccounts(accounts: BankAccount[]) {
+  //   this.saveData("bankAccounts", accounts);
+  //   this.bankAccountsSubject.next(accounts);
+  // }
+
+  // --- RESTful Methods for Bank Accounts ---
+
+  createBankAccount(account: BankAccount) {
+    return this.http
+      .post(`${environment.apiUrl}/api/bank-accounts`, account)
+      .pipe(
+        // Update local state on success
+        tap(() => {
+          const current = this.bankAccountsSubject.value;
+          this.bankAccountsSubject.next([...current, account]);
+        })
+      );
+  }
+
+  updateBankAccount(account: BankAccount) {
+    return this.http
+      .put(`${environment.apiUrl}/api/bank-accounts/${account.id}`, account)
+      .pipe(
+        tap(() => {
+          const current = this.bankAccountsSubject.value;
+          const index = current.findIndex((x) => x.id === account.id);
+          if (index !== -1) {
+            current[index] = account;
+            this.bankAccountsSubject.next([...current]);
+          }
+        })
+      );
+  }
+
+  deleteBankAccount(id: string) {
+    return this.http
+      .delete(`${environment.apiUrl}/api/bank-accounts/${id}`)
+      .pipe(
+        tap(() => {
+          const current = this.bankAccountsSubject.value;
+          this.bankAccountsSubject.next(current.filter((x) => x.id !== id));
+        })
+      );
+  }
+
+  // --- RESTful Methods for Match Rules ---
+
+  saveMatchRule(rule: MatchRule) {
+    const rules = this.matchRulesValue;
+    const exists = rules.find((x) => x.id === rule.id);
+
+    if (exists) {
+      return this.http
+        .put(`${environment.apiUrl}/api/match-rules/${rule.id}`, rule)
+        .pipe(
+          tap(() => {
+            const index = rules.findIndex((x) => x.id === rule.id);
+            if (index !== -1) {
+              rules[index] = rule;
+              this.matchRulesSubject.next([...rules]);
+            }
+          })
+        );
+    } else {
+      return this.http.post(`${environment.apiUrl}/api/match-rules`, rule).pipe(
+        tap(() => {
+          this.matchRulesSubject.next([...rules, rule]);
+        })
+      );
+    }
+  }
+
+  deleteMatchRule(id: string) {
+    return this.http.delete(`${environment.apiUrl}/api/match-rules/${id}`).pipe(
+      tap(() => {
+        const current = this.matchRulesSubject.value;
+        this.matchRulesSubject.next(current.filter((x) => x.id !== id));
+      })
+    );
+  }
+
+  // Deprecated: Bulk Save
+  // saveMatchRules(rules: MatchRule[]) {
+  //   this.saveData("matchRules", rules);
+  //   this.matchRulesSubject.next(rules);
+  // }
+
+  // private updateTransactions(transactions: Transaction[]) {
+  //   this.saveData("transactions", transactions);
+  //   this.transactionsSubject.next(transactions);
+  // }
 
   // Report Methods
   public get reportsValue(): ReconReport[] {
@@ -447,17 +651,33 @@ export class ReconService {
   }
 
   public saveReport(report: ReconReport) {
-    const reports = this.reportsValue;
     report.id = Date.now().toString();
-    reports.push(report);
-    this.saveData("reconReports", reports);
+    // Optimistic update
+    const reports = [...this.reportsValue, report];
     this.reportsSubject.next(reports);
+
+    this.http.post(`${environment.apiUrl}/api/reports`, report).subscribe({
+      error: (err) => {
+        console.error("Error saving report", err);
+        // Revert on error
+        this.reportsSubject.next(
+          this.reportsValue.filter((r) => r.id !== report.id)
+        );
+      },
+    });
   }
 
   public deleteReport(id: string) {
-    let reports = this.reportsValue;
-    reports = reports.filter((x) => x.id !== id);
-    this.saveData("reconReports", reports);
+    const previousReports = this.reportsValue;
+    const reports = previousReports.filter((x) => x.id !== id);
     this.reportsSubject.next(reports);
+
+    this.http.delete(`${environment.apiUrl}/api/reports/${id}`).subscribe({
+      error: (err) => {
+        console.error("Error deleting report", err);
+        // Revert
+        this.reportsSubject.next(previousReports);
+      },
+    });
   }
 }

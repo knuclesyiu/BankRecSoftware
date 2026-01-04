@@ -73,8 +73,14 @@ function initDb() {
             creationMethod TEXT,
             remark1 TEXT,
             remark2 TEXT,
-            remark3 TEXT
+            remark3 TEXT,
+            customData TEXT
         )`);
+
+    // Attempt to add customData column if it doesn't exist
+    db.run("ALTER TABLE transactions ADD COLUMN customData TEXT", (err) => {
+      // Ignore error if column already exists
+    });
 
     // Upload Templates Table
     db.run(`CREATE TABLE IF NOT EXISTS upload_templates (
@@ -92,8 +98,17 @@ function initDb() {
             currencyColumn TEXT,
             bankNameColumn TEXT,
             accountNumberColumn TEXT,
-            columns TEXT
+            columns TEXT,
+            identificationColumns TEXT
         )`);
+
+    // Attempt to add identificationColumns column if it doesn't exist (for existing DBs)
+    db.run(
+      "ALTER TABLE upload_templates ADD COLUMN identificationColumns TEXT",
+      (err) => {
+        // Ignore error if column already exists
+      }
+    );
 
     // Recon Reports Table (Storing as JSON for simplicity due to complex structure)
     // We use a different table name or ensure schema is correct.
@@ -154,8 +169,14 @@ function initDb() {
             id TEXT PRIMARY KEY,
             name TEXT,
             priority INTEGER,
-            conditions TEXT
+            conditions TEXT,
+            bankAccountId TEXT
         )`);
+
+    // Attempt to add bankAccountId column if it doesn't exist
+    db.run("ALTER TABLE match_rules ADD COLUMN bankAccountId TEXT", (err) => {
+      // Ignore error if column already exists
+    });
 
     // Add new columns if they don't exist (Simple migration)
     db.run("ALTER TABLE transactions ADD COLUMN customData TEXT", (err) => {});
@@ -401,6 +422,9 @@ app.get("/api/store/uploadTemplates", (req, res) => {
     const templates = rows.map((row) => ({
       ...row,
       columns: row.columns ? JSON.parse(row.columns) : [],
+      identificationColumns: row.identificationColumns
+        ? JSON.parse(row.identificationColumns)
+        : [],
     }));
     res.json(templates);
   });
@@ -457,6 +481,312 @@ app.post("/api/store/bankAccounts", (req, res) => {
   });
 });
 
+// --- RESTful Bank Account Endpoints (Scalable Architecture) ---
+
+// Create
+app.post("/api/bank-accounts", (req, res) => {
+  const a = req.body;
+  const stmt = db.prepare(
+    "INSERT INTO bank_accounts (id, name, ledgerCode, bankName, accountNumber, entityName, entityCode, currency, uploadIdentifiers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+  );
+  stmt.run(
+    a.id,
+    a.name,
+    a.ledgerCode,
+    a.bankName,
+    a.accountNumber,
+    a.entityName,
+    a.entityCode,
+    a.currency,
+    JSON.stringify(a.uploadIdentifiers || []),
+    function (err) {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json({ success: true, id: a.id });
+    }
+  );
+  stmt.finalize();
+});
+
+// Update
+app.put("/api/bank-accounts/:id", (req, res) => {
+  const a = req.body;
+  const id = req.params.id;
+  const stmt = db.prepare(
+    "UPDATE bank_accounts SET name=?, ledgerCode=?, bankName=?, accountNumber=?, entityName=?, entityCode=?, currency=?, uploadIdentifiers=? WHERE id=?"
+  );
+  stmt.run(
+    a.name,
+    a.ledgerCode,
+    a.bankName,
+    a.accountNumber,
+    a.entityName,
+    a.entityCode,
+    a.currency,
+    JSON.stringify(a.uploadIdentifiers || []),
+    id,
+    function (err) {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json({ success: true });
+    }
+  );
+  stmt.finalize();
+});
+
+// Delete
+app.delete("/api/bank-accounts/:id", (req, res) => {
+  const id = req.params.id;
+  db.run("DELETE FROM bank_accounts WHERE id = ?", id, function (err) {
+    if (err) return res.status(500).json({ error: err.message });
+    res.json({ success: true });
+  });
+});
+
+// --- RESTful Transaction Endpoints ---
+
+// Create Single
+app.post("/api/transactions", (req, res) => {
+  const t = req.body;
+  const stmt = db.prepare(
+    "INSERT INTO transactions (id, bankAccountId, date, description, amount, matched, matchId, importId, source, creationMethod, remark1, remark2, remark3, customData) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+  );
+  stmt.run(
+    t.id,
+    t.bankAccountId,
+    t.date,
+    t.description,
+    t.amount,
+    t.matched ? 1 : 0,
+    t.matchId,
+    t.importId,
+    t.source,
+    t.creationMethod,
+    t.remark1,
+    t.remark2,
+    t.remark3,
+    JSON.stringify(t.customData || {}),
+    function (err) {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json({ success: true, id: t.id });
+    }
+  );
+  stmt.finalize();
+});
+
+// Create Batch (for Uploads)
+app.post("/api/transactions/batch", (req, res) => {
+  const transactions = req.body;
+  db.serialize(() => {
+    db.run("BEGIN TRANSACTION");
+    const stmt = db.prepare(
+      "INSERT INTO transactions (id, bankAccountId, date, description, amount, matched, matchId, importId, source, creationMethod, remark1, remark2, remark3, customData) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    );
+    transactions.forEach((t) => {
+      stmt.run(
+        t.id,
+        t.bankAccountId,
+        t.date,
+        t.description,
+        t.amount,
+        t.matched ? 1 : 0,
+        t.matchId,
+        t.importId,
+        t.source,
+        t.creationMethod,
+        t.remark1,
+        t.remark2,
+        t.remark3,
+        JSON.stringify(t.customData || {})
+      );
+    });
+    stmt.finalize();
+    db.run("COMMIT", (err) => {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json({ success: true, count: transactions.length });
+    });
+  });
+});
+
+// Update Single
+app.put("/api/transactions/:id", (req, res) => {
+  const t = req.body;
+  const id = req.params.id;
+  const stmt = db.prepare(
+    "UPDATE transactions SET bankAccountId=?, date=?, description=?, amount=?, matched=?, matchId=?, importId=?, source=?, creationMethod=?, remark1=?, remark2=?, remark3=?, customData=? WHERE id=?"
+  );
+  stmt.run(
+    t.bankAccountId,
+    t.date,
+    t.description,
+    t.amount,
+    t.matched ? 1 : 0,
+    t.matchId,
+    t.importId,
+    t.source,
+    t.creationMethod,
+    t.remark1,
+    t.remark2,
+    t.remark3,
+    JSON.stringify(t.customData || {}),
+    id,
+    function (err) {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json({ success: true });
+    }
+  );
+  stmt.finalize();
+});
+
+// Update Batch (for Matching)
+app.put("/api/transactions/batch/update", (req, res) => {
+  const transactions = req.body;
+  db.serialize(() => {
+    db.run("BEGIN TRANSACTION");
+    const stmt = db.prepare(
+      "UPDATE transactions SET matched=?, matchId=? WHERE id=?"
+    );
+    transactions.forEach((t) => {
+      stmt.run(t.matched ? 1 : 0, t.matchId, t.id);
+    });
+    stmt.finalize();
+    db.run("COMMIT", (err) => {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json({ success: true });
+    });
+  });
+});
+
+// Delete Single
+app.delete("/api/transactions/:id", (req, res) => {
+  const id = req.params.id;
+  db.run("DELETE FROM transactions WHERE id = ?", id, function (err) {
+    if (err) return res.status(500).json({ error: err.message });
+    res.json({ success: true });
+  });
+});
+
+// Delete Batch (List of IDs)
+app.post("/api/transactions/batch/delete", (req, res) => {
+  const ids = req.body.ids;
+  if (!ids || !Array.isArray(ids)) {
+    return res.status(400).json({ error: "ids array is required" });
+  }
+
+  db.serialize(() => {
+    db.run("BEGIN TRANSACTION");
+    const stmt = db.prepare("DELETE FROM transactions WHERE id = ?");
+    ids.forEach((id) => {
+      stmt.run(id);
+    });
+    stmt.finalize();
+    db.run("COMMIT", (err) => {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json({ success: true });
+    });
+  });
+});
+
+// Delete Batch (Clear Account or Import)
+app.delete("/api/transactions/batch/clear", (req, res) => {
+  const accountId = req.query.accountId;
+  const importId = req.query.importId;
+
+  if (accountId) {
+    db.run(
+      "DELETE FROM transactions WHERE bankAccountId = ?",
+      accountId,
+      function (err) {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json({ success: true });
+      }
+    );
+  } else if (importId) {
+    db.run(
+      "DELETE FROM transactions WHERE importId = ?",
+      importId,
+      function (err) {
+        if (err) return res.status(500).json({ error: err.message });
+        res.json({ success: true });
+      }
+    );
+  } else {
+    return res.status(400).json({ error: "accountId or importId is required" });
+  }
+});
+
+// --- RESTful Template Endpoints ---
+
+// Create
+app.post("/api/templates", (req, res) => {
+  const t = req.body;
+  const stmt = db.prepare(
+    "INSERT INTO upload_templates (id, name, dateColumn, descriptionColumn, amountColumn, remark1Column, remark2Column, remark3Column, accountColumn, entityCodeColumn, ledgerCodeColumn, currencyColumn, bankNameColumn, accountNumberColumn, columns, identificationColumns) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+  );
+  stmt.run(
+    t.id,
+    t.name,
+    t.dateColumn,
+    t.descriptionColumn,
+    t.amountColumn,
+    t.remark1Column,
+    t.remark2Column,
+    t.remark3Column,
+    t.accountColumn,
+    t.entityCodeColumn,
+    t.ledgerCodeColumn,
+    t.currencyColumn,
+    t.bankNameColumn,
+    t.accountNumberColumn,
+    JSON.stringify(t.columns || []),
+    JSON.stringify(t.identificationColumns || []),
+    function (err) {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json({ success: true, id: t.id });
+    }
+  );
+  stmt.finalize();
+});
+
+// Update
+app.put("/api/templates/:id", (req, res) => {
+  const t = req.body;
+  const id = req.params.id;
+  const stmt = db.prepare(
+    "UPDATE upload_templates SET name=?, dateColumn=?, descriptionColumn=?, amountColumn=?, remark1Column=?, remark2Column=?, remark3Column=?, accountColumn=?, entityCodeColumn=?, ledgerCodeColumn=?, currencyColumn=?, bankNameColumn=?, accountNumberColumn=?, columns=?, identificationColumns=? WHERE id=?"
+  );
+  stmt.run(
+    t.name,
+    t.dateColumn,
+    t.descriptionColumn,
+    t.amountColumn,
+    t.remark1Column,
+    t.remark2Column,
+    t.remark3Column,
+    t.accountColumn,
+    t.entityCodeColumn,
+    t.ledgerCodeColumn,
+    t.currencyColumn,
+    t.bankNameColumn,
+    t.accountNumberColumn,
+    JSON.stringify(t.columns || []),
+    JSON.stringify(t.identificationColumns || []),
+    id,
+    function (err) {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json({ success: true });
+    }
+  );
+  stmt.finalize();
+});
+
+// Delete
+app.delete("/api/templates/:id", (req, res) => {
+  const id = req.params.id;
+  db.run("DELETE FROM upload_templates WHERE id = ?", id, function (err) {
+    if (err) return res.status(500).json({ error: err.message });
+    res.json({ success: true });
+  });
+});
+
 app.post("/api/store/transactions", (req, res) => {
   const transactions = req.body;
   db.serialize(() => {
@@ -492,7 +822,7 @@ app.post("/api/store/uploadTemplates", (req, res) => {
   db.serialize(() => {
     db.run("DELETE FROM upload_templates");
     const stmt = db.prepare(
-      "INSERT INTO upload_templates (id, name, dateColumn, descriptionColumn, amountColumn, remark1Column, remark2Column, remark3Column, accountColumn, entityCodeColumn, ledgerCodeColumn, currencyColumn, bankNameColumn, accountNumberColumn, columns) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO upload_templates (id, name, dateColumn, descriptionColumn, amountColumn, remark1Column, remark2Column, remark3Column, accountColumn, entityCodeColumn, ledgerCodeColumn, currencyColumn, bankNameColumn, accountNumberColumn, columns, identificationColumns) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     );
     templates.forEach((t) => {
       stmt.run(
@@ -510,7 +840,8 @@ app.post("/api/store/uploadTemplates", (req, res) => {
         t.currencyColumn,
         t.bankNameColumn,
         t.accountNumberColumn,
-        JSON.stringify(t.columns || [])
+        JSON.stringify(t.columns || []),
+        JSON.stringify(t.identificationColumns || [])
       );
     });
     stmt.finalize();
@@ -518,6 +849,52 @@ app.post("/api/store/uploadTemplates", (req, res) => {
   });
 });
 
+// Get Reports
+app.get("/api/reports", (req, res) => {
+  db.all("SELECT * FROM recon_reports", [], (err, rows) => {
+    if (err) return res.status(500).json({ error: err.message });
+    const reports = rows.map((r) => ({
+      ...r,
+      unmatchedTransactions: JSON.parse(r.unmatchedTransactions || "[]"),
+    }));
+    res.json(reports);
+  });
+});
+
+// Create Report
+app.post("/api/reports", (req, res) => {
+  const r = req.body;
+  const stmt = db.prepare(
+    "INSERT INTO recon_reports (id, date, created, bankAccountId, ledgerTotal, bankTotal, difference, status, unmatchedTransactions) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+  );
+  stmt.run(
+    r.id,
+    r.date,
+    r.created,
+    r.bankAccountId,
+    r.ledgerTotal,
+    r.bankTotal,
+    r.difference,
+    r.status,
+    JSON.stringify(r.unmatchedTransactions || []),
+    function (err) {
+      if (err) return res.status(500).json({ error: err.message });
+      res.json({ success: true, id: r.id });
+    }
+  );
+  stmt.finalize();
+});
+
+// Delete Report
+app.delete("/api/reports/:id", (req, res) => {
+  const id = req.params.id;
+  db.run("DELETE FROM recon_reports WHERE id = ?", id, function (err) {
+    if (err) return res.status(500).json({ error: err.message });
+    res.json({ success: true });
+  });
+});
+
+// Deprecated: Bulk Save (kept for compatibility)
 app.post("/api/store/reconReports", (req, res) => {
   const reports = req.body;
   console.log(`Received ${reports.length} reports to save.`);
@@ -537,12 +914,6 @@ app.post("/api/store/reconReports", (req, res) => {
     let errorOccurred = false;
     reports.forEach((r) => {
       const unmatchedStr = JSON.stringify(r.unmatchedTransactions || []);
-      console.log(
-        `Saving report ${r.id}. Unmatched items count: ${
-          (r.unmatchedTransactions || []).length
-        }. JSON length: ${unmatchedStr.length}`
-      );
-
       stmt.run(
         r.id,
         r.date,
@@ -719,24 +1090,77 @@ app.get("/api/store/matchRules", (req, res) => {
       name: row.name,
       priority: row.priority,
       conditions: JSON.parse(row.conditions),
+      bankAccountId: row.bankAccountId,
     }));
     res.json(rules);
   });
 });
 
+// Create Rule
+app.post("/api/match-rules", (req, res) => {
+  const rule = req.body;
+  const stmt = db.prepare(
+    "INSERT INTO match_rules (id, name, priority, conditions, bankAccountId) VALUES (?, ?, ?, ?, ?)"
+  );
+  stmt.run(
+    rule.id,
+    rule.name,
+    rule.priority,
+    JSON.stringify(rule.conditions),
+    rule.bankAccountId,
+    function (err) {
+      if (err) return res.status(500).json({ message: err.message });
+      res.json({ success: true, id: rule.id });
+    }
+  );
+  stmt.finalize();
+});
+
+// Update Rule
+app.put("/api/match-rules/:id", (req, res) => {
+  const rule = req.body;
+  const id = req.params.id;
+  const stmt = db.prepare(
+    "UPDATE match_rules SET name=?, priority=?, conditions=?, bankAccountId=? WHERE id=?"
+  );
+  stmt.run(
+    rule.name,
+    rule.priority,
+    JSON.stringify(rule.conditions),
+    rule.bankAccountId,
+    id,
+    function (err) {
+      if (err) return res.status(500).json({ message: err.message });
+      res.json({ success: true });
+    }
+  );
+  stmt.finalize();
+});
+
+// Delete Rule
+app.delete("/api/match-rules/:id", (req, res) => {
+  const id = req.params.id;
+  db.run("DELETE FROM match_rules WHERE id = ?", id, function (err) {
+    if (err) return res.status(500).json({ message: err.message });
+    res.json({ success: true });
+  });
+});
+
+// Deprecated: Bulk Save (kept for compatibility if needed, but should be avoided)
 app.post("/api/store/matchRules", (req, res) => {
   const rules = req.body;
   db.serialize(() => {
     db.run("DELETE FROM match_rules"); // Replace all rules
     const stmt = db.prepare(
-      "INSERT INTO match_rules (id, name, priority, conditions) VALUES (?, ?, ?, ?)"
+      "INSERT INTO match_rules (id, name, priority, conditions, bankAccountId) VALUES (?, ?, ?, ?, ?)"
     );
     rules.forEach((rule) => {
       stmt.run(
         rule.id,
         rule.name,
         rule.priority,
-        JSON.stringify(rule.conditions)
+        JSON.stringify(rule.conditions),
+        rule.bankAccountId
       );
     });
     stmt.finalize((err) => {
@@ -744,10 +1168,6 @@ app.post("/api/store/matchRules", (req, res) => {
       res.json({ message: "Rules saved" });
     });
   });
-});
-
-app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
 });
 
 // Fallback to Angular App

@@ -202,10 +202,24 @@ export class ReportComponent implements OnInit {
     );
   }
 
+  showDeleteModal = false;
+  reportToDeleteId: string | null = null;
+
   deleteReport(id: string) {
-    if (confirm("Are you sure you want to delete this report?")) {
-      this.reconService.deleteReport(id);
+    this.reportToDeleteId = id;
+    this.showDeleteModal = true;
+  }
+
+  confirmDelete() {
+    if (this.reportToDeleteId) {
+      this.reconService.deleteReport(this.reportToDeleteId);
+      this.cancelDelete();
     }
+  }
+
+  cancelDelete() {
+    this.showDeleteModal = false;
+    this.reportToDeleteId = null;
   }
 
   exportToExcel() {
@@ -220,6 +234,32 @@ export class ReportComponent implements OnInit {
     const accountNumber = account?.accountNumber || "Unknown Account Number";
     const dateStr = new Date(this.viewReport.date).toLocaleDateString();
 
+    // Dynamic Headers
+    // Matches HTML: Date, Description, Remarks, [Dynamic Cols], Amount
+    const headers = [
+      "Date",
+      "Description",
+      "Remarks",
+      ...this.dynamicColumns,
+      "Amount",
+    ];
+
+    // Helper to map transaction to row
+    const mapTransaction = (t: Transaction) => {
+      const row: any[] = [
+        this.formatDate(t.date),
+        t.description,
+        t.remark1 || "",
+      ];
+      // Add dynamic columns
+      this.dynamicColumns.forEach((col) => {
+        row.push(t.customData ? t.customData[col] : "");
+      });
+      // Amount
+      row.push(t.amount);
+      return row;
+    };
+
     // Create data structure for Excel
     const data = [
       ["Bank Reconciliation Statement"],
@@ -229,51 +269,64 @@ export class ReportComponent implements OnInit {
       [`Account Name: ${accountName}`],
       [`As at ${dateStr}`],
       [],
-      ["Closing balance as per bank statement", "", this.viewReport.bankTotal],
+      // Bank Balance
+      [
+        "Closing balance as per bank statement",
+        ...Array(headers.length - 2).fill(""),
+        this.viewReport.bankTotal,
+      ],
       [],
+      // Headers
+      headers,
+      // Uncleared Deposits
       ["Uncleared deposits"],
-      ...this.unclearedDeposits.map((t) => [t.date, t.description, t.amount]),
+      ...this.unclearedDeposits.map((t) => mapTransaction(t)),
       [],
+      // Uncleared Payments
       ["Less: Uncleared payments"],
-      ...this.unclearedPayments.map((t) => [
-        t.date,
-        t.description,
-        Math.abs(t.amount),
-      ]),
+      ...this.unclearedPayments.map((t) => mapTransaction(t)),
       [],
+      // Unrecorded Deposits (Bank)
       ["Less: Unrecorded Deposits (Bank)"],
-      ...this.unmatchedBankDeposits.map((t) => [
-        t.date,
-        t.description,
-        t.amount,
-      ]),
+      ...this.unmatchedBankDeposits.map((t) => mapTransaction(t)),
       [],
+      // Unrecorded Payments (Bank)
       ["Add: Unrecorded Payments (Bank)"],
-      ...this.unmatchedBankPayments.map((t) => [
-        t.date,
-        t.description,
-        Math.abs(t.amount),
-      ]),
+      ...this.unmatchedBankPayments.map((t) => mapTransaction(t)),
       [],
+      // Discrepancy
       [
         "Less: Bank reconciliation discrepancy",
-        "",
+        ...Array(headers.length - 2).fill(""),
         this.reconciliationDiscrepancy,
       ],
       [],
-      ["Closing balance as per balance sheet", "", this.viewReport.ledgerTotal],
+      // Ledger Balance
+      [
+        "Closing balance as per balance sheet",
+        ...Array(headers.length - 2).fill(""),
+        this.viewReport.ledgerTotal,
+      ],
     ];
 
     const ws: XLSX.WorkSheet = XLSX.utils.aoa_to_sheet(data);
 
     // Formatting
-    ws["!cols"] = [{ wch: 15 }, { wch: 50 }, { wch: 15 }];
+    // Calculate column widths
+    const colWidths = [
+      { wch: 15 }, // Date
+      { wch: 50 }, // Description
+      { wch: 25 }, // Remarks
+      ...this.dynamicColumns.map(() => ({ wch: 20 })), // Dynamic Cols
+      { wch: 15 }, // Amount
+    ];
+    ws["!cols"] = colWidths;
 
-    // Apply number formatting to amount column (Column C, index 2)
-    // Iterate through all cells in column C
-    const range = XLSX.utils.decode_range(ws["!ref"] || "A1:C1");
+    // Apply number formatting to amount column (Last Column)
+    const amountColIndex = headers.length - 1;
+    const range = XLSX.utils.decode_range(ws["!ref"] || "A1:Z100");
     for (let R = range.s.r; R <= range.e.r; ++R) {
-      const cellRef = XLSX.utils.encode_cell({ r: R, c: 2 });
+      const cellRef = XLSX.utils.encode_cell({ r: R, c: amountColIndex });
       if (ws[cellRef] && typeof ws[cellRef].v === "number") {
         ws[cellRef].z = '"$"#,##0.00_;\\("$"#,##0.00\\)';
       }
@@ -287,6 +340,10 @@ export class ReportComponent implements OnInit {
       type: "array",
     });
     this.saveAsExcelFile(excelBuffer, `BankRec_${accountName}_${dateStr}`);
+  }
+
+  exportToPdf() {
+    window.print();
   }
 
   private saveAsExcelFile(buffer: any, fileName: string): void {

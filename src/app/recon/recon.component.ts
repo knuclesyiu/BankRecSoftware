@@ -1,5 +1,6 @@
 import { Component, OnInit, HostListener } from "@angular/core";
 import { Router } from "@angular/router";
+import { forkJoin } from "rxjs";
 import { ReconService } from "../_services";
 import {
   Transaction,
@@ -510,7 +511,7 @@ export class ReconComponent implements OnInit {
     const date = new Date().toISOString().split("T")[0];
 
     const transaction: Transaction = {
-      id: "",
+      id: Date.now().toString(),
       date: date,
       description: description,
       amount: amount,
@@ -521,7 +522,7 @@ export class ReconComponent implements OnInit {
       remark1: "Adjustment",
     };
 
-    this.reconService.addTransaction(transaction);
+    this.reconService.addTransaction(transaction).subscribe();
   }
 
   deleteTransaction(id: string, event: Event) {
@@ -546,8 +547,10 @@ export class ReconComponent implements OnInit {
     );
     if (!description) return;
 
-    const transaction: Transaction = {
-      id: "",
+    // 1. Matched Entry (Balances the group)
+    const matchedId = Date.now().toString();
+    const matchedTransaction: Transaction = {
+      id: matchedId,
       date: new Date().toISOString().split("T")[0],
       description: description,
       amount: Math.round(diff * 100) / 100,
@@ -555,10 +558,37 @@ export class ReconComponent implements OnInit {
       source: "ledger",
       creationMethod: "manual",
       bankAccountId: this.selectedAccountId,
-      remark1: "Adjustment",
+      remark1: "Adjustment (Matched)",
     };
 
-    this.reconService.addTransaction(transaction);
+    // 2. Unmatched Entry (Reverse sign, remains outstanding)
+    const unmatchedId = (Date.now() + 1).toString();
+    const unmatchedTransaction: Transaction = {
+      id: unmatchedId,
+      date: new Date().toISOString().split("T")[0],
+      description: description,
+      amount: Math.round(diff * -1 * 100) / 100,
+      matched: false,
+      source: "ledger",
+      creationMethod: "manual",
+      bankAccountId: this.selectedAccountId,
+      remark1: "Adjustment (Contra)",
+    };
+
+    // Capture selected IDs BEFORE adding new transactions
+    const idsToMatch = [
+      ...Array.from(this.selectedLedgerIds),
+      ...Array.from(this.selectedBankIds),
+    ];
+
+    forkJoin([
+      this.reconService.addTransaction(matchedTransaction),
+      this.reconService.addTransaction(unmatchedTransaction),
+    ]).subscribe(() => {
+      // Match the originally selected transactions PLUS the balancing entry
+      idsToMatch.push(matchedId);
+      this.reconService.matchTransactions(idsToMatch);
+    });
   }
 
   private generateCsvData(source: "ledger" | "bank"): string {
@@ -602,6 +632,15 @@ export class ReconComponent implements OnInit {
 
     const difference = Math.round((totalLedger - totalBank) * 100) / 100;
 
+    // Get fresh list of unmatched transactions directly from source
+    // This ensures we capture any recently added adjustments even if the UI hasn't fully refreshed
+    const unmatchedLedger = allTransactions.filter(
+      (t) => t.source === "ledger" && !t.matched
+    );
+    const unmatchedBank = allTransactions.filter(
+      (t) => t.source === "bank" && !t.matched
+    );
+
     const report: ReconReport = {
       id: "", // Will be set by service
       date: this.reportDate || new Date().toISOString(),
@@ -613,8 +652,8 @@ export class ReconComponent implements OnInit {
       status:
         difference === 0 ? ("Balanced" as const) : ("Unbalanced" as const),
       unmatchedTransactions: [
-        ...JSON.parse(JSON.stringify(this.ledgerTransactions)),
-        ...JSON.parse(JSON.stringify(this.bankTransactions)),
+        ...JSON.parse(JSON.stringify(unmatchedLedger)),
+        ...JSON.parse(JSON.stringify(unmatchedBank)),
       ],
     };
 

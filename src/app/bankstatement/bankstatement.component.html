@@ -69,27 +69,49 @@
         </div>
 
         <div class="form-group" *ngIf="uploadMode === 'multiple'">
-          <label>Account Identification Columns</label>
-          <div class="form-row">
-            <div class="col">
-              <input
-                type="text"
-                class="form-control"
-                [(ngModel)]="template.bankNameColumn"
-                placeholder="Bank Name Column"
-              />
+          <div
+            *ngIf="
+              template.identificationColumns &&
+              template.identificationColumns.length > 0
+            "
+          >
+            <label>Account Identification Columns</label>
+            <div class="form-row">
+              <div
+                class="col-md-4 mb-2"
+                *ngFor="let col of template.identificationColumns"
+              >
+                <label class="small text-muted">{{
+                  getPropertyLabel(col.accountProperty)
+                }}</label>
+                <input
+                  type="text"
+                  class="form-control form-control-sm"
+                  [(ngModel)]="col.csvHeader"
+                  [placeholder]="getPropertyLabel(col.accountProperty)"
+                />
+              </div>
             </div>
-            <div class="col">
-              <input
-                type="text"
-                class="form-control"
-                [(ngModel)]="template.accountNumberColumn"
-                placeholder="Account Number Column"
-              />
-            </div>
+            <button
+              class="btn btn-sm btn-outline-primary mt-1"
+              (click)="saveTemplate()"
+            >
+              Save Mapping
+            </button>
           </div>
+          <div
+            class="alert alert-warning mt-2"
+            *ngIf="
+              !template.identificationColumns ||
+              template.identificationColumns.length === 0
+            "
+          >
+            <strong>No Dynamic Keys Configured.</strong> Please configure
+            mapping keys in Settings > Bank Accounts.
+          </div>
+
           <small class="form-text text-muted"
-            >Or use single column match:</small
+            >Or use single column match (Legacy):</small
           >
           <input
             type="text"
@@ -140,7 +162,22 @@
     <div class="card">
       <div class="card-header">Upload Data</div>
       <div class="card-body">
-        <input type="file" (change)="onChange($event)" #inputFile />
+        <div class="d-flex align-items-center mb-3">
+          <label class="btn btn-outline-primary mb-0 mr-3">
+            Select CSV File
+            <input type="file" hidden (change)="onChange($event)" #inputFile />
+          </label>
+          <span *ngIf="inputFile.files && inputFile.files.length > 0">
+            {{ inputFile.files[0].name }}
+          </span>
+          <span
+            *ngIf="!inputFile.files || inputFile.files.length === 0"
+            class="text-muted font-italic"
+          >
+            No file selected
+          </span>
+        </div>
+
         <div *ngIf="isExcelFile === false" class="text-danger mt-2">
           This is not a CSV file
         </div>
@@ -149,7 +186,7 @@
           class="spinner-border spinner-border-sm ml-2"
         ></span>
         <button
-          class="btn btn-success ml-3"
+          class="btn btn-success"
           (click)="uploadData()"
           [disabled]="parsedData.length === 0"
         >

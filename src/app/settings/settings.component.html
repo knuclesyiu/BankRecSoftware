@@ -248,6 +248,115 @@
 
     <!-- Bank Accounts Tab -->
     <div *ngIf="activeTab === 'accounts'">
+      <!-- Upload Identification Configuration -->
+      <div class="row mb-3">
+        <div class="col-md-6">
+          <div class="card">
+            <div class="card-header">
+              <strong>Ledger Upload Identification</strong>
+              <small class="d-block text-muted"
+                >Map CSV columns to Account properties for multi-account
+                uploads</small
+              >
+            </div>
+            <div class="card-body" *ngIf="ledgerTemplate">
+              <div
+                class="form-row mb-2"
+                *ngFor="
+                  let col of ledgerTemplate.identificationColumns;
+                  let i = index
+                "
+              >
+                <div class="col">
+                  <select
+                    class="form-control form-control-sm"
+                    [(ngModel)]="col.accountProperty"
+                    (change)="updateCsvHeader(col)"
+                  >
+                    <option value="" disabled>Select Property</option>
+                    <option
+                      *ngFor="let prop of availableAccountProperties"
+                      [value]="prop.value"
+                    >
+                      {{ prop.label }}
+                    </option>
+                  </select>
+                </div>
+                <div class="col-auto">
+                  <button
+                    class="btn btn-sm btn-danger"
+                    (click)="removeIdentificationColumn(ledgerTemplate, i)"
+                  >
+                    &times;
+                  </button>
+                </div>
+              </div>
+              <button
+                class="btn btn-sm btn-success"
+                (click)="addIdentificationColumn(ledgerTemplate)"
+              >
+                + Add Key
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="card">
+            <div class="card-header">
+              <strong>Bank Statement Upload Identification</strong>
+              <small class="d-block text-muted"
+                >Map CSV columns to Account properties for multi-account
+                uploads</small
+              >
+            </div>
+            <div class="card-body" *ngIf="bankTemplate">
+              <div
+                class="form-row mb-2"
+                *ngFor="
+                  let col of bankTemplate.identificationColumns;
+                  let i = index
+                "
+              >
+                <div class="col">
+                  <select
+                    class="form-control form-control-sm"
+                    [(ngModel)]="col.accountProperty"
+                    (change)="updateCsvHeader(col)"
+                  >
+                    <option value="" disabled>Select Property</option>
+                    <option
+                      *ngFor="let prop of availableAccountProperties"
+                      [value]="prop.value"
+                    >
+                      {{ prop.label }}
+                    </option>
+                  </select>
+                </div>
+                <div class="col-auto">
+                  <button
+                    class="btn btn-sm btn-danger"
+                    (click)="removeIdentificationColumn(bankTemplate, i)"
+                  >
+                    &times;
+                  </button>
+                </div>
+              </div>
+              <button
+                class="btn btn-sm btn-success"
+                (click)="addIdentificationColumn(bankTemplate)"
+              >
+                + Add Key
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="col-12 mt-2 text-right">
+          <button class="btn btn-primary" (click)="saveTemplates()">
+            Save Mapping Configuration
+          </button>
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-header">
           Manage Bank Accounts
@@ -332,6 +441,12 @@
                 </td>
                 <td>
                   <button
+                    class="btn btn-primary btn-sm mr-1"
+                    (click)="saveAccount(account)"
+                  >
+                    Save
+                  </button>
+                  <button
                     class="btn btn-danger btn-sm"
                     (click)="deleteAccount(account.id)"
                   >
@@ -346,9 +461,7 @@
               </tr>
             </tbody>
           </table>
-          <button class="btn btn-primary" (click)="saveBankAccounts()">
-            Save Accounts
-          </button>
+          <!-- Removed Save All button in favor of per-row save -->
         </div>
       </div>
     </div>
@@ -357,9 +470,6 @@
       <div class="mb-3">
         <button class="btn btn-success" (click)="addMatchRule()">
           Add Rule
-        </button>
-        <button class="btn btn-primary ml-2" (click)="saveMatchRules()">
-          Save Rules
         </button>
       </div>
 
@@ -381,10 +491,31 @@
               [(ngModel)]="rule.priority"
               style="width: 80px"
             />
+            <label class="mr-2 ml-3">Account:</label>
+            <select
+              class="form-control"
+              [(ngModel)]="rule.bankAccountId"
+              style="width: 150px"
+            >
+              <option [ngValue]="undefined">All Accounts</option>
+              <option *ngFor="let acc of bankAccounts" [value]="acc.id">
+                {{ acc.name }} ({{ acc.ledgerCode }}) - {{ acc.entityName }} ({{
+                  acc.entityCode
+                }})
+              </option>
+            </select>
           </div>
-          <button class="btn btn-danger btn-sm" (click)="deleteMatchRule(i)">
-            Delete Rule
-          </button>
+          <div>
+            <button
+              class="btn btn-sm btn-primary mr-2"
+              (click)="saveMatchRule(rule)"
+            >
+              Save Rule
+            </button>
+            <button class="btn btn-danger btn-sm" (click)="deleteMatchRule(i)">
+              Delete Rule
+            </button>
+          </div>
         </div>
         <div class="card-body">
           <h6>Conditions (All must be true)</h6>

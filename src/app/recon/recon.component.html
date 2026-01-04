@@ -39,60 +39,64 @@
     </ul>
 
     <div *ngIf="viewMode === 'unmatched'">
-      <div class="row mb-3 align-items-center">
-        <div class="col-md-6">
-          <div class="d-flex align-items-center flex-wrap">
-            <button class="btn btn-info btn-sm mr-1 mb-1" (click)="autoMatch()">
-              Auto Match (Exact)
-            </button>
+      <div
+        class="d-flex flex-wrap justify-content-between align-items-center mb-3 p-3 bg-white border rounded shadow-sm"
+      >
+        <!-- Left Side: Actions -->
+        <div class="d-flex align-items-center">
+          <button class="btn btn-info btn-sm mr-2" (click)="autoMatch()">
+            Auto Match (Exact)
+          </button>
 
-            <div class="btn-group mb-1" role="group">
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm dropdown-toggle"
-                (click)="toggleImports()"
+          <div class="btn-group mr-3" role="group">
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm dropdown-toggle"
+              (click)="toggleImports()"
+            >
+              Imports
+            </button>
+            <div
+              class="dropdown-menu"
+              [class.show]="showImports"
+              style="display: block"
+              *ngIf="showImports"
+            >
+              <a
+                class="dropdown-item"
+                href="javascript:void(0)"
+                *ngFor="let imp of imports"
+                (click)="openImportDetails(imp)"
               >
-                Imports
-              </button>
-              <div
-                class="dropdown-menu"
-                [class.show]="showImports"
-                style="display: block"
-                *ngIf="showImports"
+                {{ imp.id }}
+                <span class="badge badge-info ml-1">{{
+                  imp.source | titlecase
+                }}</span>
+              </a>
+              <a
+                class="dropdown-item disabled"
+                href="#"
+                *ngIf="imports.length === 0"
+                >No imports found</a
               >
-                <a
-                  class="dropdown-item"
-                  href="javascript:void(0)"
-                  *ngFor="let imp of imports"
-                  (click)="openImportDetails(imp)"
-                >
-                  {{ imp.id }}
-                  <span class="badge badge-info ml-1">{{
-                    imp.source | titlecase
-                  }}</span>
-                </a>
-                <a
-                  class="dropdown-item disabled"
-                  href="#"
-                  *ngIf="imports.length === 0"
-                  >No imports found</a
-                >
-              </div>
             </div>
           </div>
-        </div>
-        <div class="col-md-2 text-center">
+
+          <!-- Divider -->
+          <div class="border-left mx-2" style="height: 24px"></div>
+
           <button
-            class="btn btn-primary mb-2 btn-block"
+            class="btn btn-primary ml-3"
             (click)="match()"
             [disabled]="
-              selectedLedgerIds.size === 0 && selectedBankIds.size === 0
+              (selectedLedgerIds.size === 0 && selectedBankIds.size === 0) ||
+              displayDifference !== 0
             "
           >
             Match Selected
           </button>
           <button
-            class="btn btn-outline-secondary btn-sm btn-block"
+            class="btn btn-outline-secondary ml-2"
             (click)="createAdjustmentForDifference()"
             [disabled]="displayDifference === 0"
             title="Create a manual adjustment on Ledger side for the difference"
@@ -100,57 +104,56 @@
             Post Diff to Ledger
           </button>
         </div>
-        <div class="col-md-4 text-right">
-          <div class="card bg-light mb-2">
-            <div class="card-body p-2">
-              <strong>Account Balance:</strong>
-              <small>Ledger: {{ overallLedgerTotal | currency }}</small> |
-              <small>Bank: {{ overallBankTotal | currency }}</small> |
-              <strong
-                >Diff:
-                <span
-                  [class.text-danger]="overallDifference !== 0"
-                  [class.text-success]="overallDifference === 0"
-                  >{{ overallDifference | currency }}</span
-                ></strong
-              >
-            </div>
+
+        <!-- Right Side: Stats -->
+        <div class="text-right">
+          <div class="mb-1">
+            <strong>Account Balance:</strong>
+            <span class="ml-2"
+              >Ledger: {{ overallLedgerTotal | currency }}</span
+            >
+            <span class="mx-1">|</span>
+            <span>Bank: {{ overallBankTotal | currency }}</span>
+            <span class="mx-1">|</span>
+            <strong
+              >Diff:
+              <span
+                [class.text-danger]="overallDifference !== 0"
+                [class.text-success]="overallDifference === 0"
+                >{{ overallDifference | currency }}</span
+              ></strong
+            >
           </div>
-          <div class="card bg-light">
-            <div class="card-body p-2">
-              <small
-                >{{
-                  selectedLedgerIds.size > 0 || selectedBankIds.size > 0
-                    ? "Selected"
-                    : "Outstanding"
-                }}
-                Ledger: {{ displayLedgerTotal | currency }}</small
-              >
-              |
-              <small
-                >{{
-                  selectedLedgerIds.size > 0 || selectedBankIds.size > 0
-                    ? "Selected"
-                    : "Outstanding"
-                }}
-                Bank: {{ displayBankTotal | currency }}</small
-              >
-              |
-              <strong
-                >Diff:
-                <span
-                  [class.text-danger]="displayDifference !== 0"
-                  [class.text-success]="displayDifference === 0"
-                  >{{ displayDifference | currency }}</span
-                ></strong
-              >
-              <button
-                class="btn btn-success btn-sm ml-2"
-                (click)="openSaveReportModal()"
-              >
-                Save Reconciliation Snapshot
-              </button>
-            </div>
+          <div>
+            <span class="text-muted"
+              >{{
+                selectedLedgerIds.size > 0 || selectedBankIds.size > 0
+                  ? "Selected"
+                  : "Outstanding"
+              }}:</span
+            >
+            <span class="ml-1"
+              >Ledger: {{ displayLedgerTotal | currency }}</span
+            >
+            <span class="mx-1">|</span>
+            <span>Bank: {{ displayBankTotal | currency }}</span>
+            <span class="mx-1">|</span>
+            <strong
+              >Diff:
+              <span
+                [class.text-danger]="displayDifference !== 0"
+                [class.text-success]="displayDifference === 0"
+                >{{ displayDifference | currency }}</span
+              ></strong
+            >
+          </div>
+          <div class="mt-2">
+            <button
+              class="btn btn-success btn-sm"
+              (click)="openSaveReportModal()"
+            >
+              Save Reconciliation Snapshot
+            </button>
           </div>
         </div>
       </div>
@@ -573,7 +576,11 @@
                 class="btn btn-danger btn-sm"
                 (click)="unmatch(group[0].matchId)"
               >
-                Unmatch
+                {{
+                  group.length === 1 && group[0].creationMethod === "manual"
+                    ? "Delete"
+                    : "Unmatch"
+                }}
               </button>
             </div>
           </div>

@@ -1,6 +1,7 @@
 import { Component, OnInit } from "@angular/core";
 import { Router } from "@angular/router";
 import { first } from "rxjs/operators";
+import { forkJoin } from "rxjs";
 import { saveAs } from "file-saver";
 import { HttpClient } from "@angular/common/http";
 import { environment } from "../../environment";
@@ -28,6 +29,16 @@ export class SettingsComponent implements OnInit {
   // Available columns for matching
   availableLedgerColumns: string[] = [];
   availableBankColumns: string[] = [];
+
+  availableAccountProperties = [
+    { label: "Entity Name", value: "entityName" },
+    { label: "Entity Code", value: "entityCode" },
+    { label: "Bank Name", value: "bankName" },
+    { label: "Account Name", value: "name" },
+    { label: "Account Number", value: "accountNumber" },
+    { label: "Ledger Code", value: "ledgerCode" },
+    { label: "Currency", value: "currency" },
+  ];
 
   constructor(
     private accountService: AccountService,
@@ -85,16 +96,30 @@ export class SettingsComponent implements OnInit {
   }
 
   addMatchRule() {
-    this.matchRules.push({
+    const newRule: MatchRule = {
       id: (Math.random() * 100000).toString(),
       name: "New Rule",
       priority: this.matchRules.length + 1,
       conditions: [],
+    };
+    this.reconService.saveMatchRule(newRule).subscribe(() => {
+      // View updates via subscription
     });
   }
 
   deleteMatchRule(index: number) {
-    this.matchRules.splice(index, 1);
+    const rule = this.matchRules[index];
+    if (confirm("Are you sure you want to delete this rule?")) {
+      this.reconService.deleteMatchRule(rule.id).subscribe(() => {
+        // View updates via subscription
+      });
+    }
+  }
+
+  saveMatchRule(rule: MatchRule) {
+    this.reconService.saveMatchRule(rule).subscribe(() => {
+      alert("Rule saved successfully");
+    });
   }
 
   addCondition(rule: MatchRule) {
@@ -103,15 +128,35 @@ export class SettingsComponent implements OnInit {
       bankColumn: "amount",
       operator: "equals",
     });
+    // Auto-save to persist the new condition structure
+    this.reconService.saveMatchRule(rule).subscribe();
   }
 
   deleteCondition(rule: MatchRule, index: number) {
     rule.conditions.splice(index, 1);
+    this.reconService.saveMatchRule(rule).subscribe();
   }
 
-  saveMatchRules() {
-    this.reconService.saveMatchRules(this.matchRules);
-    alert("Match Rules saved successfully");
+  updateCsvHeader(col: any) {
+    const prop = this.availableAccountProperties.find(
+      (p) => p.value === col.accountProperty
+    );
+    if (prop) {
+      col.csvHeader = prop.label;
+    }
+  }
+
+  addIdentificationColumn(template: UploadTemplate) {
+    if (!template.identificationColumns) {
+      template.identificationColumns = [];
+    }
+    template.identificationColumns.push({ csvHeader: "", accountProperty: "" });
+  }
+
+  removeIdentificationColumn(template: UploadTemplate, index: number) {
+    if (template.identificationColumns) {
+      template.identificationColumns.splice(index, 1);
+    }
   }
 
   loadBankAccounts() {
@@ -130,7 +175,7 @@ export class SettingsComponent implements OnInit {
   }
 
   addAccount() {
-    this.bankAccounts.push({
+    const newAccount: BankAccount = {
       id: (Math.random() * 100000).toString(),
       name: "New Account",
       ledgerCode: "",
@@ -140,6 +185,11 @@ export class SettingsComponent implements OnInit {
       entityCode: "",
       currency: "",
       uploadIdentifiers: [],
+    };
+
+    this.reconService.createBankAccount(newAccount).subscribe(() => {
+      // Local state is updated by the service via tap()
+      // We just need to ensure the view reflects it, which it should via subscription
     });
   }
 
@@ -151,27 +201,25 @@ export class SettingsComponent implements OnInit {
         `WARNING: You are about to delete ${name}.\n\nThis action will be saved IMMEDIATELY and cannot be undone.\n\nAre you sure you want to proceed?`
       )
     ) {
-      this.bankAccounts = this.bankAccounts.filter((x) => x.id !== id);
-      this.saveBankAccounts();
+      this.reconService.deleteBankAccount(id).subscribe(() => {
+        // Success
+      });
     }
   }
 
-  saveBankAccounts() {
-    const accountsToSave = this.bankAccounts.map((acc: any) => {
-      const newAcc = { ...acc };
-      if (newAcc._uploadIdentifiersStr !== undefined) {
-        newAcc.uploadIdentifiers = newAcc._uploadIdentifiersStr
-          .split(",")
-          .map((s: string) => s.trim())
-          .filter((s: string) => s.length > 0);
-        delete newAcc._uploadIdentifiersStr;
-      }
-      return newAcc;
-    });
+  saveAccount(account: any) {
+    const accToSave = { ...account };
+    if (accToSave._uploadIdentifiersStr !== undefined) {
+      accToSave.uploadIdentifiers = accToSave._uploadIdentifiersStr
+        .split(",")
+        .map((s: string) => s.trim())
+        .filter((s: string) => s.length > 0);
+      delete accToSave._uploadIdentifiersStr;
+    }
 
-    this.reconService.saveBankAccounts(accountsToSave);
-    alert("Bank Accounts saved successfully");
-    // Reload to refresh the view/state if needed, or just rely on subscription update which will happen after save if service re-emits
+    this.reconService.updateBankAccount(accToSave).subscribe(() => {
+      alert("Account saved successfully!");
+    });
   }
 
   loadUsers() {
@@ -195,9 +243,12 @@ export class SettingsComponent implements OnInit {
   saveTemplates() {
     this.ledgerTemplate.type = "ledger";
     this.bankTemplate.type = "bank";
-    this.reconService.saveTemplate(this.ledgerTemplate);
-    this.reconService.saveTemplate(this.bankTemplate);
-    alert("Templates saved successfully");
+    forkJoin([
+      this.reconService.saveTemplate(this.ledgerTemplate),
+      this.reconService.saveTemplate(this.bankTemplate),
+    ]).subscribe(() => {
+      alert("Templates saved successfully");
+    });
   }
 
   addColumn(template: UploadTemplate) {
