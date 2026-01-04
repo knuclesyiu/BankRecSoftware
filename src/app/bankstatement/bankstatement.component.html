@@ -1,0 +1,174 @@
+<div class="p-4">
+  <div class="container">
+    <h2>Bank Statement</h2>
+
+    <div class="card mb-4" *ngIf="template">
+      <div class="card-header">
+        Upload Template Settings
+        <div class="float-right">
+          <select
+            class="form-control d-inline-block w-auto mr-2"
+            [(ngModel)]="selectedTemplateId"
+            (change)="onTemplateChange()"
+          >
+            <option *ngFor="let t of availableTemplates" [value]="t.id">
+              {{ t.name }}
+            </option>
+          </select>
+          <button
+            class="btn btn-sm btn-outline-primary"
+            (click)="saveAsNewTemplate()"
+          >
+            New Template
+          </button>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="form-group">
+          <label>Upload Mode:</label>
+          <div class="form-check">
+            <input
+              class="form-check-input"
+              type="radio"
+              name="uploadMode"
+              id="modeSingle"
+              value="single"
+              [(ngModel)]="uploadMode"
+            />
+            <label class="form-check-label" for="modeSingle">
+              Single Account (Select from dropdown)
+            </label>
+          </div>
+          <div class="form-check">
+            <input
+              class="form-check-input"
+              type="radio"
+              name="uploadMode"
+              id="modeMultiple"
+              value="multiple"
+              [(ngModel)]="uploadMode"
+            />
+            <label class="form-check-label" for="modeMultiple">
+              Multiple Accounts (Identify from file column)
+            </label>
+          </div>
+        </div>
+
+        <div class="form-group" *ngIf="uploadMode === 'single'">
+          <label for="bankAccount">Select Bank Account:</label>
+          <select
+            class="form-control"
+            id="bankAccount"
+            [(ngModel)]="selectedAccountId"
+          >
+            <option *ngFor="let account of bankAccounts" [value]="account.id">
+              {{ account.name }} ({{ account.ledgerCode }}) -
+              {{ account.entityName }} ({{ account.entityCode }})
+            </option>
+          </select>
+        </div>
+
+        <div class="form-group" *ngIf="uploadMode === 'multiple'">
+          <label>Account Identification Columns</label>
+          <div class="form-row">
+            <div class="col">
+              <input
+                type="text"
+                class="form-control"
+                [(ngModel)]="template.bankNameColumn"
+                placeholder="Bank Name Column"
+              />
+            </div>
+            <div class="col">
+              <input
+                type="text"
+                class="form-control"
+                [(ngModel)]="template.accountNumberColumn"
+                placeholder="Account Number Column"
+              />
+            </div>
+          </div>
+          <small class="form-text text-muted"
+            >Or use single column match:</small
+          >
+          <input
+            type="text"
+            class="form-control mt-1"
+            [(ngModel)]="template.accountColumn"
+            placeholder="Single Account Column (Legacy)"
+          />
+        </div>
+
+        <div class="form-row">
+          <div class="form-group col-md-4">
+            <label>Date Column Name</label>
+            <input
+              type="text"
+              class="form-control"
+              [(ngModel)]="template.dateColumn"
+            />
+          </div>
+          <div class="form-group col-md-4">
+            <label>Description Column Name</label>
+            <input
+              type="text"
+              class="form-control"
+              [(ngModel)]="template.descriptionColumn"
+            />
+          </div>
+          <div class="form-group col-md-4">
+            <label>Amount Column Name</label>
+            <input
+              type="text"
+              class="form-control"
+              [(ngModel)]="template.amountColumn"
+            />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group col-md-4" *ngFor="let col of template.columns">
+            <label>{{ col.name }} Column Name</label>
+            <input type="text" class="form-control" [(ngModel)]="col.mapping" />
+          </div>
+        </div>
+        <button class="btn btn-primary" (click)="saveTemplate()">
+          Save Template
+        </button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">Upload Data</div>
+      <div class="card-body">
+        <input type="file" (change)="onChange($event)" #inputFile />
+        <div *ngIf="isExcelFile === false" class="text-danger mt-2">
+          This is not a CSV file
+        </div>
+        <span
+          *ngIf="spinnerEnabled"
+          class="spinner-border spinner-border-sm ml-2"
+        ></span>
+        <button
+          class="btn btn-success ml-3"
+          (click)="uploadData()"
+          [disabled]="parsedData.length === 0"
+        >
+          Upload Transactions
+        </button>
+      </div>
+    </div>
+
+    <table class="table table-striped mt-3" *ngIf="keys.length > 0">
+      <thead>
+        <tr>
+          <th *ngFor="let key of keys">{{ key }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let item of dataSheet | async">
+          <td *ngFor="let key of keys">{{ item[key] }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>

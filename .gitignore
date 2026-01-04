@@ -1,0 +1,29 @@
+# Angular
+.angular/
+dist/
+node_modules/
+out-tsc/
+bazel-out
+/src/environment.prod.ts
+
+# Node
+npm-debug.log
+yarn-error.log
+
+# Database
+bankrec.db
+database.json
+database.json.bak
+
+# Uploads
+uploads/
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db

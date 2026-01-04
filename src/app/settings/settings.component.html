@@ -1,0 +1,555 @@
+<div class="p-4">
+  <div class="container">
+    <h2>Settings</h2>
+
+    <ul class="nav nav-tabs mb-4">
+      <li class="nav-item" *ngIf="currentUser?.role === 'admin'">
+        <a
+          class="nav-link"
+          [class.active]="activeTab === 'users'"
+          (click)="activeTab = 'users'"
+          style="cursor: pointer"
+          >User Management</a
+        >
+      </li>
+      <li class="nav-item">
+        <a
+          class="nav-link"
+          [class.active]="activeTab === 'templates'"
+          (click)="activeTab = 'templates'"
+          style="cursor: pointer"
+          >Template Configuration</a
+        >
+      </li>
+      <li class="nav-item">
+        <a
+          class="nav-link"
+          [class.active]="activeTab === 'accounts'"
+          (click)="activeTab = 'accounts'"
+          style="cursor: pointer"
+          >Bank Accounts</a
+        >
+      </li>
+      <li class="nav-item">
+        <a
+          class="nav-link"
+          [class.active]="activeTab === 'rules'"
+          (click)="activeTab = 'rules'"
+          style="cursor: pointer"
+          >Matching Rules</a
+        >
+      </li>
+      <li class="nav-item">
+        <a
+          class="nav-link"
+          [class.active]="activeTab === 'data'"
+          (click)="activeTab = 'data'"
+          style="cursor: pointer"
+          >Data Management</a
+        >
+      </li>
+    </ul>
+
+    <!-- Users Tab -->
+    <div *ngIf="activeTab === 'users' && currentUser?.role === 'admin'">
+      <div class="mb-3">
+        <a routerLink="/users/add" class="btn btn-sm btn-success">Add User</a>
+      </div>
+      <table class="table table-striped">
+        <thead>
+          <tr>
+            <th style="width: 30%">First Name</th>
+            <th style="width: 30%">Last Name</th>
+            <th style="width: 30%">Username</th>
+            <th style="width: 10%"></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let user of users">
+            <td>{{ user.firstName }}</td>
+            <td>{{ user.lastName }}</td>
+            <td>{{ user.username }}</td>
+            <td style="white-space: nowrap">
+              <a
+                routerLink="/users/edit/{{ user.id }}"
+                class="btn btn-sm btn-primary mr-1"
+                >Edit</a
+              >
+              <button
+                (click)="deleteUser(user.id)"
+                class="btn btn-sm btn-danger btn-delete-user"
+                [disabled]="user.isDeleting"
+              >
+                <span
+                  *ngIf="user.isDeleting"
+                  class="spinner-border spinner-border-sm"
+                ></span>
+                <span *ngIf="!user.isDeleting">Delete</span>
+              </button>
+            </td>
+          </tr>
+          <tr *ngIf="!users">
+            <td colspan="4" class="text-center">
+              <span
+                class="spinner-border spinner-border-lg align-center"
+              ></span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Templates Tab -->
+    <div *ngIf="activeTab === 'templates'">
+      <div class="row">
+        <div class="col-md-6">
+          <div class="card">
+            <div class="card-header">Ledger Template</div>
+            <div class="card-body" *ngIf="ledgerTemplate">
+              <div class="form-group">
+                <label>Date Column Header (Fixed)</label>
+                <input
+                  type="text"
+                  [(ngModel)]="ledgerTemplate.dateColumn"
+                  class="form-control"
+                />
+              </div>
+              <div class="form-group">
+                <label>Description Column Header (Fixed)</label>
+                <input
+                  type="text"
+                  [(ngModel)]="ledgerTemplate.descriptionColumn"
+                  class="form-control"
+                />
+              </div>
+              <div class="form-group">
+                <label>Amount Column Header (Fixed)</label>
+                <input
+                  type="text"
+                  [(ngModel)]="ledgerTemplate.amountColumn"
+                  class="form-control"
+                />
+              </div>
+              <hr />
+              <h5>Custom Columns</h5>
+              <div
+                class="form-row mb-2"
+                *ngFor="let col of ledgerTemplate.columns; let i = index"
+              >
+                <div class="col">
+                  <input
+                    type="text"
+                    class="form-control form-control-sm"
+                    [(ngModel)]="col.name"
+                    placeholder="Display Name"
+                  />
+                </div>
+                <div class="col">
+                  <input
+                    type="text"
+                    class="form-control form-control-sm"
+                    [(ngModel)]="col.mapping"
+                    placeholder="CSV Header"
+                  />
+                </div>
+                <div class="col-auto">
+                  <button
+                    class="btn btn-sm btn-danger"
+                    (click)="removeColumn(ledgerTemplate, i)"
+                  >
+                    &times;
+                  </button>
+                </div>
+              </div>
+              <button
+                class="btn btn-sm btn-success"
+                (click)="addColumn(ledgerTemplate)"
+              >
+                + Add Column
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="card">
+            <div class="card-header">Bank Statement Template</div>
+            <div class="card-body" *ngIf="bankTemplate">
+              <div class="form-group">
+                <label>Date Column Header (Fixed)</label>
+                <input
+                  type="text"
+                  [(ngModel)]="bankTemplate.dateColumn"
+                  class="form-control"
+                />
+              </div>
+              <div class="form-group">
+                <label>Description Column Header (Fixed)</label>
+                <input
+                  type="text"
+                  [(ngModel)]="bankTemplate.descriptionColumn"
+                  class="form-control"
+                />
+              </div>
+              <div class="form-group">
+                <label>Amount Column Header (Fixed)</label>
+                <input
+                  type="text"
+                  [(ngModel)]="bankTemplate.amountColumn"
+                  class="form-control"
+                />
+              </div>
+              <hr />
+              <h5>Custom Columns</h5>
+              <div
+                class="form-row mb-2"
+                *ngFor="let col of bankTemplate.columns; let i = index"
+              >
+                <div class="col">
+                  <input
+                    type="text"
+                    class="form-control form-control-sm"
+                    [(ngModel)]="col.name"
+                    placeholder="Display Name"
+                  />
+                </div>
+                <div class="col">
+                  <input
+                    type="text"
+                    class="form-control form-control-sm"
+                    [(ngModel)]="col.mapping"
+                    placeholder="CSV Header"
+                  />
+                </div>
+                <div class="col-auto">
+                  <button
+                    class="btn btn-sm btn-danger"
+                    (click)="removeColumn(bankTemplate, i)"
+                  >
+                    &times;
+                  </button>
+                </div>
+              </div>
+              <button
+                class="btn btn-sm btn-success"
+                (click)="addColumn(bankTemplate)"
+              >
+                + Add Column
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="mt-3">
+        <button class="btn btn-primary" (click)="saveTemplates()">
+          Save Templates
+        </button>
+      </div>
+    </div>
+
+    <!-- Bank Accounts Tab -->
+    <div *ngIf="activeTab === 'accounts'">
+      <div class="card">
+        <div class="card-header">
+          Manage Bank Accounts
+          <button
+            class="btn btn-sm btn-success float-right"
+            (click)="addAccount()"
+          >
+            Add Account
+          </button>
+        </div>
+        <div class="card-body">
+          <table class="table table-bordered">
+            <thead>
+              <tr>
+                <th>Entity Name</th>
+                <th>Entity Code</th>
+                <th>Bank Name</th>
+                <th>Account Name</th>
+                <th>Account Number</th>
+                <th>Ledger Code</th>
+                <th>Currency</th>
+                <th style="width: 100px">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let account of bankAccounts">
+                <td>
+                  <input
+                    type="text"
+                    class="form-control"
+                    [(ngModel)]="account.entityName"
+                    placeholder="e.g. Entity A"
+                  />
+                </td>
+                <td>
+                  <input
+                    type="text"
+                    class="form-control"
+                    [(ngModel)]="account.entityCode"
+                    placeholder="e.g. E001"
+                  />
+                </td>
+                <td>
+                  <input
+                    type="text"
+                    class="form-control"
+                    [(ngModel)]="account.bankName"
+                    placeholder="e.g. Chase"
+                  />
+                </td>
+                <td>
+                  <input
+                    type="text"
+                    class="form-control"
+                    [(ngModel)]="account.name"
+                    placeholder="e.g. Operating"
+                  />
+                </td>
+                <td>
+                  <input
+                    type="text"
+                    class="form-control"
+                    [(ngModel)]="account.accountNumber"
+                    placeholder="e.g. 123456789"
+                  />
+                </td>
+                <td>
+                  <input
+                    type="text"
+                    class="form-control"
+                    [(ngModel)]="account.ledgerCode"
+                    placeholder="e.g. 1001"
+                  />
+                </td>
+                <td>
+                  <input
+                    type="text"
+                    class="form-control"
+                    [(ngModel)]="account.currency"
+                    placeholder="e.g. USD"
+                  />
+                </td>
+                <td>
+                  <button
+                    class="btn btn-danger btn-sm"
+                    (click)="deleteAccount(account.id)"
+                  >
+                    Delete
+                  </button>
+                </td>
+              </tr>
+              <tr *ngIf="bankAccounts.length === 0">
+                <td colspan="7" class="text-center">
+                  No bank accounts found. Click "Add Account" to create one.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <button class="btn btn-primary" (click)="saveBankAccounts()">
+            Save Accounts
+          </button>
+        </div>
+      </div>
+    </div>
+    <!-- Matching Rules Tab -->
+    <div *ngIf="activeTab === 'rules'">
+      <div class="mb-3">
+        <button class="btn btn-success" (click)="addMatchRule()">
+          Add Rule
+        </button>
+        <button class="btn btn-primary ml-2" (click)="saveMatchRules()">
+          Save Rules
+        </button>
+      </div>
+
+      <div *ngFor="let rule of matchRules; let i = index" class="card mb-3">
+        <div
+          class="card-header d-flex justify-content-between align-items-center"
+        >
+          <div class="form-inline">
+            <label class="mr-2">Rule Name:</label>
+            <input
+              type="text"
+              class="form-control mr-3"
+              [(ngModel)]="rule.name"
+            />
+            <label class="mr-2">Priority:</label>
+            <input
+              type="number"
+              class="form-control"
+              [(ngModel)]="rule.priority"
+              style="width: 80px"
+            />
+          </div>
+          <button class="btn btn-danger btn-sm" (click)="deleteMatchRule(i)">
+            Delete Rule
+          </button>
+        </div>
+        <div class="card-body">
+          <h6>Conditions (All must be true)</h6>
+          <table class="table table-sm table-bordered">
+            <thead>
+              <tr>
+                <th>Ledger Column</th>
+                <th>Operator</th>
+                <th>Bank Column</th>
+                <th>Tolerance</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let cond of rule.conditions; let j = index">
+                <td>
+                  <select
+                    class="form-control form-control-sm"
+                    [(ngModel)]="cond.ledgerColumn"
+                  >
+                    <option
+                      *ngFor="let col of availableLedgerColumns"
+                      [value]="col"
+                    >
+                      {{ col }}
+                    </option>
+                  </select>
+                </td>
+                <td>
+                  <select
+                    class="form-control form-control-sm"
+                    [(ngModel)]="cond.operator"
+                  >
+                    <option value="equals">Equals</option>
+                    <option value="contains">Contains</option>
+                    <option value="numeric_tolerance">Numeric Tolerance</option>
+                    <option value="fuzzy_date">Date Difference (Days)</option>
+                  </select>
+                </td>
+                <td>
+                  <select
+                    class="form-control form-control-sm"
+                    [(ngModel)]="cond.bankColumn"
+                  >
+                    <option
+                      *ngFor="let col of availableBankColumns"
+                      [value]="col"
+                    >
+                      {{ col }}
+                    </option>
+                  </select>
+                </td>
+                <td>
+                  <input
+                    type="number"
+                    step="0.01"
+                    class="form-control form-control-sm"
+                    [(ngModel)]="cond.tolerance"
+                    [disabled]="
+                      cond.operator === 'equals' || cond.operator === 'contains'
+                    "
+                    [placeholder]="
+                      cond.operator === 'equals' || cond.operator === 'contains'
+                        ? 'N/A'
+                        : 'Value'
+                    "
+                  />
+                </td>
+                <td>
+                  <button
+                    class="btn btn-outline-danger btn-sm"
+                    (click)="deleteCondition(rule, j)"
+                  >
+                    &times;
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <button
+            class="btn btn-sm btn-outline-primary"
+            (click)="addCondition(rule)"
+          >
+            + Add Condition
+          </button>
+        </div>
+      </div>
+      <div *ngIf="matchRules.length === 0" class="alert alert-info">
+        No matching rules defined. The system will use the default Exact Match
+        (Amount + Date).
+      </div>
+    </div>
+
+    <!-- Data Management Tab -->
+    <div *ngIf="activeTab === 'data'">
+      <div class="card mb-3">
+        <div class="card-header">Backup & Restore</div>
+        <div class="card-body">
+          <div class="row">
+            <div class="col-md-6">
+              <h5>Download Backup</h5>
+              <p>
+                Save a copy of the entire database (SQLite file) to your
+                computer.
+              </p>
+              <button class="btn btn-primary" (click)="downloadBackup()">
+                <i class="fas fa-download mr-1"></i> Download Database Backup
+              </button>
+            </div>
+            <div class="col-md-6">
+              <h5>Restore Backup</h5>
+              <p>
+                Restore data from a previously saved backup file.
+                <strong>Warning: This will overwrite current data.</strong>
+              </p>
+              <div class="custom-file">
+                <input
+                  type="file"
+                  class="custom-file-input"
+                  id="restoreFile"
+                  accept=".db"
+                  (change)="restoreBackup($event)"
+                />
+                <label class="custom-file-label" for="restoreFile"
+                  >Choose .db file...</label
+                >
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-header">Sample Data</div>
+        <div class="card-body">
+          <p>Download sample CSV files for testing import functionality.</p>
+          <button class="btn btn-info mr-2" (click)="downloadSampleData()">
+            Download Sample Data
+          </button>
+        </div>
+      </div>
+
+      <div class="card border-danger">
+        <div class="card-header bg-danger text-white">Danger Zone</div>
+        <div class="card-body">
+          <p>Clear all transaction data for the selected account.</p>
+          <div class="form-group">
+            <label for="clearAccount">Select Account to Clear:</label>
+            <select class="form-control mb-2" [(ngModel)]="selectedAccountId">
+              <option *ngFor="let account of bankAccounts" [value]="account.id">
+                {{ account.name }} - {{ account.entityName }} ({{
+                  account.entityCode
+                }})
+              </option>
+            </select>
+            <button
+              class="btn btn-danger"
+              (click)="clearData()"
+              [disabled]="!selectedAccountId"
+            >
+              Clear All Transactions
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

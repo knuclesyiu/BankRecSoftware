@@ -1,0 +1,84 @@
+<div class="p-4">
+  <div class="container">
+    <div class="jumbotron bg-white shadow-sm p-4 mb-4">
+      <h1 class="display-4">Welcome, {{ user.firstName }}!</h1>
+      <p class="lead">
+        Select a module below to get started with your reconciliation.
+      </p>
+    </div>
+
+    <div class="row">
+      <div class="col-md-6 col-lg-3 mb-4">
+        <div
+          class="card h-100 shadow-sm text-center"
+          routerLink="/recon"
+          style="cursor: pointer; transition: transform 0.2s"
+          onmouseover="this.style.transform='translateY(-5px)'"
+          onmouseout="this.style.transform='translateY(0)'"
+        >
+          <div class="card-body">
+            <i class="fas fa-check-double fa-3x text-primary mb-3"></i>
+            <h5 class="card-title">Reconciliation</h5>
+            <p class="card-text text-muted small">
+              Match transactions and view balances.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-6 col-lg-3 mb-4">
+        <div
+          class="card h-100 shadow-sm text-center"
+          routerLink="/ledger"
+          style="cursor: pointer; transition: transform 0.2s"
+          onmouseover="this.style.transform='translateY(-5px)'"
+          onmouseout="this.style.transform='translateY(0)'"
+        >
+          <div class="card-body">
+            <i class="fas fa-book fa-3x text-success mb-3"></i>
+            <h5 class="card-title">Ledger</h5>
+            <p class="card-text text-muted small">
+              Manage ledger entries and imports.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-6 col-lg-3 mb-4">
+        <div
+          class="card h-100 shadow-sm text-center"
+          routerLink="/bankstatement"
+          style="cursor: pointer; transition: transform 0.2s"
+          onmouseover="this.style.transform='translateY(-5px)'"
+          onmouseout="this.style.transform='translateY(0)'"
+        >
+          <div class="card-body">
+            <i class="fas fa-university fa-3x text-info mb-3"></i>
+            <h5 class="card-title">Bank Statement</h5>
+            <p class="card-text text-muted small">
+              Manage bank statement imports.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-6 col-lg-3 mb-4">
+        <div
+          class="card h-100 shadow-sm text-center"
+          routerLink="/report"
+          style="cursor: pointer; transition: transform 0.2s"
+          onmouseover="this.style.transform='translateY(-5px)'"
+          onmouseout="this.style.transform='translateY(0)'"
+        >
+          <div class="card-body">
+            <i class="fas fa-chart-bar fa-3x text-warning mb-3"></i>
+            <h5 class="card-title">Reports</h5>
+            <p class="card-text text-muted small">
+              Generate and view reconciliation reports.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

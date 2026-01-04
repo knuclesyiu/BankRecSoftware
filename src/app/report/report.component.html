@@ -1,0 +1,265 @@
+<div class="p-4">
+  <!-- List View -->
+  <div class="container" *ngIf="!viewReport">
+    <h2>Reconciliation Report (Outstanding Entries)</h2>
+
+    <div class="form-group">
+      <label for="bankAccount">Select Bank Account:</label>
+      <select
+        class="form-control"
+        id="bankAccount"
+        [ngModel]="selectedAccountId"
+        (ngModelChange)="onAccountChange($event)"
+      >
+        <option *ngFor="let account of bankAccounts" [value]="account.id">
+          {{ account.name }} ({{ account.ledgerCode }})
+        </option>
+      </select>
+    </div>
+
+    <div class="mb-5">
+      <h3>Saved Reconciliation Reports</h3>
+      <table class="table table-bordered table-hover">
+        <thead class="thead-light">
+          <tr>
+            <th>Reconciliation Date</th>
+            <th>Saved At</th>
+            <th>Status</th>
+            <th class="text-right">Ledger Total</th>
+            <th class="text-right">Bank Total</th>
+            <th class="text-right">Difference</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let report of savedReports">
+            <td>{{ report.date | date : "dd/MM/yyyy" }}</td>
+            <td>{{ report.created || report.date | date : "medium" }}</td>
+            <td>
+              <span
+                class="badge"
+                [class.badge-success]="report.status === 'Balanced'"
+                [class.badge-danger]="report.status === 'Unbalanced'"
+              >
+                {{ report.status }}
+              </span>
+            </td>
+            <td class="text-right">{{ report.ledgerTotal | currency }}</td>
+            <td class="text-right">{{ report.bankTotal | currency }}</td>
+            <td class="text-right">
+              <span
+                [class.text-danger]="report.difference !== 0"
+                [class.text-success]="report.difference === 0"
+              >
+                {{ report.difference | currency }}
+              </span>
+            </td>
+            <td>
+              <button
+                class="btn btn-sm btn-primary mr-1"
+                (click)="viewReportDetails(report)"
+              >
+                View
+              </button>
+              <button
+                class="btn btn-sm btn-danger"
+                (click)="deleteReport(report.id)"
+              >
+                Delete
+              </button>
+            </td>
+          </tr>
+          <tr *ngIf="savedReports.length === 0">
+            <td colspan="6" class="text-center">No saved reports found</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Current Outstanding Entries</h3>
+    <div class="mb-3">
+      <button class="btn btn-success mr-2" (click)="exportToCsv()">
+        Export to CSV
+      </button>
+      <button class="btn btn-primary" (click)="saveCurrentStateAsReport()">
+        Save Snapshot Report
+      </button>
+    </div>
+
+    <table class="table table-striped">
+      <thead>
+        <tr>
+          <th>Source</th>
+          <th>Date</th>
+          <th>Description</th>
+          <th>Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let t of unmatchedTransactions">
+          <td>{{ t.source | titlecase }}</td>
+          <td>{{ t.date }}</td>
+          <td>{{ t.description }}</td>
+          <td>{{ t.amount }}</td>
+        </tr>
+        <tr *ngIf="unmatchedTransactions.length === 0">
+          <td colspan="4" class="text-center">No outstanding entries</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Report Template View -->
+  <div class="container" *ngIf="viewReport">
+    <div class="d-flex justify-content-between mb-3">
+      <button class="btn btn-secondary" (click)="backToList()">
+        Back to List
+      </button>
+      <button class="btn btn-success" (click)="exportToExcel()">
+        Export to Excel
+      </button>
+    </div>
+
+    <div class="card">
+      <div class="card-header text-center bg-white border-bottom-0 pb-0">
+        <h3>Bank Reconciliation Statement</h3>
+
+        <ng-container *ngFor="let acc of bankAccounts">
+          <div *ngIf="acc.id === viewReport.bankAccountId" class="mb-2">
+            <h4 class="mb-0">{{ acc.entityName }}</h4>
+            <h5 class="mb-0">{{ acc.bankName }} - {{ acc.accountNumber }}</h5>
+            <p class="text-muted">{{ acc.name }} ({{ acc.ledgerCode }})</p>
+          </div>
+        </ng-container>
+
+        <h5>As at {{ viewReport.date | date : "dd/MM/yyyy" }}</h5>
+      </div>
+      <div class="card-body">
+        <table class="table table-borderless">
+          <thead>
+            <tr class="border-bottom">
+              <th style="width: 15%">Date</th>
+              <th style="width: 30%">Description</th>
+              <th style="width: 25%">Remarks</th>
+              <th *ngFor="let col of dynamicColumns">{{ col }}</th>
+              <th class="text-right" style="width: 15%">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            <!-- Bank Balance -->
+            <tr class="border-bottom border-dark">
+              <td [attr.colspan]="3 + dynamicColumns.length">
+                <strong>Closing balance as per bank statement</strong>
+              </td>
+              <td class="text-right">
+                <strong>{{ viewReport.bankTotal | currency }}</strong>
+              </td>
+            </tr>
+
+            <!-- Uncleared Deposits -->
+            <tr>
+              <td [attr.colspan]="4 + dynamicColumns.length" class="pt-4">
+                <strong>Uncleared deposits</strong>
+              </td>
+            </tr>
+            <tr *ngFor="let t of unclearedDeposits">
+              <td>{{ formatDate(t.date) }}</td>
+              <td>{{ t.description }}</td>
+              <td>{{ t.remark1 }}</td>
+              <td *ngFor="let col of dynamicColumns">
+                {{ t.customData ? t.customData[col] : "" }}
+              </td>
+              <td class="text-right">{{ t.amount | currency }}</td>
+            </tr>
+            <tr *ngIf="unclearedDeposits.length === 0">
+              <td
+                [attr.colspan]="4 + dynamicColumns.length"
+                class="text-muted pl-4"
+              >
+                None
+              </td>
+            </tr>
+
+            <!-- Uncleared Payments -->
+            <tr>
+              <td [attr.colspan]="4 + dynamicColumns.length" class="pt-4">
+                <strong>Less: Uncleared payments</strong>
+              </td>
+            </tr>
+            <tr *ngFor="let t of unclearedPayments">
+              <td>{{ formatDate(t.date) }}</td>
+              <td>{{ t.description }}</td>
+              <td>{{ t.remark1 }}</td>
+              <td *ngFor="let col of dynamicColumns">
+                {{ t.customData ? t.customData[col] : "" }}
+              </td>
+              <td class="text-right">{{ t.amount * -1 | currency }}</td>
+            </tr>
+            <tr *ngIf="unclearedPayments.length === 0">
+              <td
+                [attr.colspan]="4 + dynamicColumns.length"
+                class="text-muted pl-4"
+              >
+                None
+              </td>
+            </tr>
+
+            <!-- Unrecorded Deposits (Bank) -->
+            <tr *ngIf="unmatchedBankDeposits.length > 0">
+              <td [attr.colspan]="4 + dynamicColumns.length" class="pt-4">
+                <strong>Less: Unrecorded Deposits (Bank)</strong>
+              </td>
+            </tr>
+            <tr *ngFor="let t of unmatchedBankDeposits">
+              <td>{{ formatDate(t.date) }}</td>
+              <td>{{ t.description }}</td>
+              <td>{{ t.remark1 }}</td>
+              <td *ngFor="let col of dynamicColumns">
+                {{ t.customData ? t.customData[col] : "" }}
+              </td>
+              <td class="text-right">{{ t.amount | currency }}</td>
+            </tr>
+
+            <!-- Unrecorded Payments (Bank) -->
+            <tr *ngIf="unmatchedBankPayments.length > 0">
+              <td [attr.colspan]="4 + dynamicColumns.length" class="pt-4">
+                <strong>Add: Unrecorded Payments (Bank)</strong>
+              </td>
+            </tr>
+            <tr *ngFor="let t of unmatchedBankPayments">
+              <td>{{ formatDate(t.date) }}</td>
+              <td>{{ t.description }}</td>
+              <td>{{ t.remark1 }}</td>
+              <td *ngFor="let col of dynamicColumns">
+                {{ t.customData ? t.customData[col] : "" }}
+              </td>
+              <td class="text-right">{{ t.amount * -1 | currency }}</td>
+            </tr>
+
+            <!-- Discrepancy -->
+            <tr class="text-danger" *ngIf="reconciliationDiscrepancy !== 0">
+              <td [attr.colspan]="3 + dynamicColumns.length" class="pt-4">
+                <strong>Less: Bank reconciliation discrepancy</strong>
+              </td>
+              <td class="text-right pt-4">
+                <strong>{{ reconciliationDiscrepancy | currency }}</strong>
+              </td>
+            </tr>
+
+            <!-- Ledger Balance -->
+            <tr
+              class="border-top border-bottom border-dark font-weight-bold mt-4"
+            >
+              <td [attr.colspan]="3 + dynamicColumns.length" class="pt-3 pb-3">
+                Closing balance as per balance sheet
+              </td>
+              <td class="text-right pt-3 pb-3">
+                {{ viewReport.ledgerTotal | currency }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>

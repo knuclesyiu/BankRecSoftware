@@ -1,0 +1,19 @@
+th {
+  position: relative;
+}
+
+.resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 5px;
+  cursor: col-resize;
+  user-select: none;
+  height: 100%;
+  z-index: 10;
+}
+
+.resizer:hover,
+.resizing {
+  border-right: 2px solid #007bff;
+}

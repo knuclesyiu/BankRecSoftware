@@ -1,0 +1,36 @@
+<!-- nav -->
+<div class="container-fluid p-3 bg-primary text-white shadow-sm">
+  <div class="d-flex align-items-center">
+    <i class="fas fa-university fa-2x mr-3"></i>
+    <h1 class="mb-0">Bank Reconciliation Software</h1>
+  </div>
+  <nav
+    class="navbar navbar-expand navbar-dark bg-primary pl-0"
+    text-align="center "
+    *ngIf="user"
+  >
+    <div class="navbar-nav">
+      <a
+        class="nav-item nav-link"
+        routerLink="/"
+        routerLinkActive="active"
+        [routerLinkActiveOptions]="{ exact: true }"
+        >Home</a
+      >
+      <a
+        class="nav-item nav-link"
+        routerLink="/settings"
+        routerLinkActive="active"
+        *ngIf="user.role === 'admin'"
+        >Settings</a
+      >
+      <a class="nav-item nav-link" (click)="logout()">Logout</a>
+    </div>
+  </nav>
+</div>
+
+<!-- main app container -->
+<div class="app-container" [ngClass]="{ 'bg-light': user }">
+  <alert></alert>
+  <router-outlet></router-outlet>
+</div>

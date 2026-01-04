@@ -1,0 +1,670 @@
+<div class="p-4">
+  <div class="container-fluid">
+    <h2>Reconciliation</h2>
+
+    <div class="form-group">
+      <label for="bankAccount">Select Bank Account:</label>
+      <select
+        class="form-control"
+        id="bankAccount"
+        [ngModel]="selectedAccountId"
+        (ngModelChange)="onAccountChange($event)"
+      >
+        <option *ngFor="let account of bankAccounts" [value]="account.id">
+          {{ account.name }} ({{ account.ledgerCode }}) -
+          {{ account.entityName }} ({{ account.entityCode }})
+        </option>
+      </select>
+    </div>
+
+    <ul class="nav nav-tabs mb-3">
+      <li class="nav-item">
+        <a
+          class="nav-link"
+          [class.active]="viewMode === 'unmatched'"
+          (click)="viewMode = 'unmatched'"
+          href="javascript:void(0)"
+          >Unmatched</a
+        >
+      </li>
+      <li class="nav-item">
+        <a
+          class="nav-link"
+          [class.active]="viewMode === 'matched'"
+          (click)="viewMode = 'matched'"
+          href="javascript:void(0)"
+          >Matched</a
+        >
+      </li>
+    </ul>
+
+    <div *ngIf="viewMode === 'unmatched'">
+      <div class="row mb-3 align-items-center">
+        <div class="col-md-6">
+          <div class="d-flex align-items-center flex-wrap">
+            <button class="btn btn-info btn-sm mr-1 mb-1" (click)="autoMatch()">
+              Auto Match (Exact)
+            </button>
+
+            <div class="btn-group mb-1" role="group">
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm dropdown-toggle"
+                (click)="toggleImports()"
+              >
+                Imports
+              </button>
+              <div
+                class="dropdown-menu"
+                [class.show]="showImports"
+                style="display: block"
+                *ngIf="showImports"
+              >
+                <a
+                  class="dropdown-item"
+                  href="javascript:void(0)"
+                  *ngFor="let imp of imports"
+                  (click)="openImportDetails(imp)"
+                >
+                  {{ imp.id }}
+                  <span class="badge badge-info ml-1">{{
+                    imp.source | titlecase
+                  }}</span>
+                </a>
+                <a
+                  class="dropdown-item disabled"
+                  href="#"
+                  *ngIf="imports.length === 0"
+                  >No imports found</a
+                >
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-2 text-center">
+          <button
+            class="btn btn-primary mb-2 btn-block"
+            (click)="match()"
+            [disabled]="
+              selectedLedgerIds.size === 0 && selectedBankIds.size === 0
+            "
+          >
+            Match Selected
+          </button>
+          <button
+            class="btn btn-outline-secondary btn-sm btn-block"
+            (click)="createAdjustmentForDifference()"
+            [disabled]="displayDifference === 0"
+            title="Create a manual adjustment on Ledger side for the difference"
+          >
+            Post Diff to Ledger
+          </button>
+        </div>
+        <div class="col-md-4 text-right">
+          <div class="card bg-light mb-2">
+            <div class="card-body p-2">
+              <strong>Account Balance:</strong>
+              <small>Ledger: {{ overallLedgerTotal | currency }}</small> |
+              <small>Bank: {{ overallBankTotal | currency }}</small> |
+              <strong
+                >Diff:
+                <span
+                  [class.text-danger]="overallDifference !== 0"
+                  [class.text-success]="overallDifference === 0"
+                  >{{ overallDifference | currency }}</span
+                ></strong
+              >
+            </div>
+          </div>
+          <div class="card bg-light">
+            <div class="card-body p-2">
+              <small
+                >{{
+                  selectedLedgerIds.size > 0 || selectedBankIds.size > 0
+                    ? "Selected"
+                    : "Outstanding"
+                }}
+                Ledger: {{ displayLedgerTotal | currency }}</small
+              >
+              |
+              <small
+                >{{
+                  selectedLedgerIds.size > 0 || selectedBankIds.size > 0
+                    ? "Selected"
+                    : "Outstanding"
+                }}
+                Bank: {{ displayBankTotal | currency }}</small
+              >
+              |
+              <strong
+                >Diff:
+                <span
+                  [class.text-danger]="displayDifference !== 0"
+                  [class.text-success]="displayDifference === 0"
+                  >{{ displayDifference | currency }}</span
+                ></strong
+              >
+              <button
+                class="btn btn-success btn-sm ml-2"
+                (click)="openSaveReportModal()"
+              >
+                Save Reconciliation Snapshot
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="row">
+        <div class="col-md-6">
+          <h3>
+            Ledger
+            <button
+              class="btn btn-sm btn-outline-primary float-right"
+              (click)="addAdjustment('ledger')"
+            >
+              + Adj
+            </button>
+          </h3>
+          <input
+            type="text"
+            class="form-control mb-2"
+            placeholder="Filter Ledger..."
+            [(ngModel)]="ledgerFilter"
+            (ngModelChange)="applyFilters()"
+          />
+          <div
+            class="table-responsive"
+            style="max-height: 600px; overflow-y: auto"
+          >
+            <table class="table table-hover table-bordered table-sm">
+              <thead class="thead-light">
+                <tr>
+                  <th style="width: 40px">
+                    <input
+                      type="checkbox"
+                      (change)="toggleAllLedgerSelection($event)"
+                      [checked]="
+                        filteredLedgerTransactions.length > 0 &&
+                        selectedLedgerIds.size ===
+                          filteredLedgerTransactions.length
+                      "
+                    />
+                  </th>
+                  <th
+                    (click)="sort('date', 'ledger', $event)"
+                    style="cursor: pointer"
+                    [style.width.px]="columnWidths['ledger-date']"
+                  >
+                    Date
+                    <span>{{ getSortIcon("date", "ledger") }}</span>
+                    <div
+                      class="resizer"
+                      (mousedown)="onResizeStart($event, 'ledger-date')"
+                    ></div>
+                  </th>
+                  <th
+                    (click)="sort('description', 'ledger', $event)"
+                    style="cursor: pointer"
+                    [style.width.px]="columnWidths['ledger-description']"
+                  >
+                    Description
+                    <span>{{ getSortIcon("description", "ledger") }}</span>
+                    <div
+                      class="resizer"
+                      (mousedown)="onResizeStart($event, 'ledger-description')"
+                    ></div>
+                  </th>
+                  <th
+                    (click)="sort('amount', 'ledger', $event)"
+                    style="cursor: pointer"
+                    [style.width.px]="columnWidths['ledger-amount']"
+                  >
+                    Amount
+                    <span>{{ getSortIcon("amount", "ledger") }}</span>
+                    <div
+                      class="resizer"
+                      (mousedown)="onResizeStart($event, 'ledger-amount')"
+                    ></div>
+                  </th>
+                  <!-- Dynamic Columns -->
+                  <th
+                    *ngFor="let col of ledgerTemplate?.columns"
+                    (click)="sort(col.name, 'ledger', $event)"
+                    style="cursor: pointer"
+                    [style.width.px]="columnWidths['ledger-' + col.name]"
+                  >
+                    {{ col.name }}
+                    <span>{{ getSortIcon(col.name, "ledger") }}</span>
+                    <div
+                      class="resizer"
+                      (mousedown)="onResizeStart($event, 'ledger-' + col.name)"
+                    ></div>
+                  </th>
+                  <th
+                    (click)="sort('creationMethod', 'ledger', $event)"
+                    style="cursor: pointer"
+                    [style.width.px]="columnWidths['ledger-source']"
+                  >
+                    Source
+                    <span>{{ getSortIcon("creationMethod", "ledger") }}</span>
+                    <div
+                      class="resizer"
+                      (mousedown)="onResizeStart($event, 'ledger-source')"
+                    ></div>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  *ngFor="let t of filteredLedgerTransactions"
+                  [class.table-active]="selectedLedgerIds.has(t.id)"
+                  (click)="toggleLedgerSelection(t.id)"
+                  style="cursor: pointer"
+                >
+                  <td>
+                    <input
+                      type="checkbox"
+                      [checked]="selectedLedgerIds.has(t.id)"
+                    />
+                  </td>
+                  <td>{{ formatDate(t.date) }}</td>
+                  <td>
+                    {{ t.description }}
+                    <button
+                      *ngIf="t.creationMethod === 'manual'"
+                      class="btn btn-sm btn-outline-danger py-0 px-1 float-right"
+                      (click)="deleteTransaction(t.id, $event)"
+                      title="Delete Manual Adjustment"
+                    >
+                      &times;
+                    </button>
+                  </td>
+                  <td class="text-right">{{ t.amount | currency }}</td>
+                  <!-- Dynamic Data -->
+                  <td *ngFor="let col of ledgerTemplate?.columns">
+                    {{ t.customData ? t.customData[col.name] : "" }}
+                  </td>
+                  <td>{{ t.creationMethod | titlecase }}</td>
+                </tr>
+                <tr *ngIf="filteredLedgerTransactions.length === 0">
+                  <td colspan="7" class="text-center">
+                    No unmatched transactions found
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <h3>
+            Bank Statement
+            <button
+              class="btn btn-sm btn-outline-primary float-right"
+              (click)="addAdjustment('bank')"
+            >
+              + Adj
+            </button>
+          </h3>
+          <input
+            type="text"
+            class="form-control mb-2"
+            placeholder="Filter Bank..."
+            [(ngModel)]="bankFilter"
+            (ngModelChange)="applyFilters()"
+          />
+          <div
+            class="table-responsive"
+            style="max-height: 600px; overflow-y: auto"
+          >
+            <table class="table table-hover table-bordered table-sm">
+              <thead class="thead-light">
+                <tr>
+                  <th style="width: 40px">
+                    <input
+                      type="checkbox"
+                      (change)="toggleAllBankSelection($event)"
+                      [checked]="
+                        filteredBankTransactions.length > 0 &&
+                        selectedBankIds.size === filteredBankTransactions.length
+                      "
+                    />
+                  </th>
+                  <th
+                    (click)="sort('date', 'bank', $event)"
+                    style="cursor: pointer"
+                    [style.width.px]="columnWidths['bank-date']"
+                  >
+                    Date
+                    <span>{{ getSortIcon("date", "bank") }}</span>
+                    <div
+                      class="resizer"
+                      (mousedown)="onResizeStart($event, 'bank-date')"
+                    ></div>
+                  </th>
+                  <th
+                    (click)="sort('description', 'bank', $event)"
+                    style="cursor: pointer"
+                    [style.width.px]="columnWidths['bank-description']"
+                  >
+                    Description
+                    <span>{{ getSortIcon("description", "bank") }}</span>
+                    <div
+                      class="resizer"
+                      (mousedown)="onResizeStart($event, 'bank-description')"
+                    ></div>
+                  </th>
+                  <th
+                    (click)="sort('amount', 'bank', $event)"
+                    style="cursor: pointer"
+                    [style.width.px]="columnWidths['bank-amount']"
+                  >
+                    Amount
+                    <span>{{ getSortIcon("amount", "bank") }}</span>
+                    <div
+                      class="resizer"
+                      (mousedown)="onResizeStart($event, 'bank-amount')"
+                    ></div>
+                  </th>
+                  <!-- Dynamic Columns -->
+                  <th
+                    *ngFor="let col of bankTemplate?.columns"
+                    (click)="sort(col.name, 'bank', $event)"
+                    style="cursor: pointer"
+                    [style.width.px]="columnWidths['bank-' + col.name]"
+                  >
+                    {{ col.name }}
+                    <span>{{ getSortIcon(col.name, "bank") }}</span>
+                    <div
+                      class="resizer"
+                      (mousedown)="onResizeStart($event, 'bank-' + col.name)"
+                    ></div>
+                  </th>
+                  <th
+                    (click)="sort('creationMethod', 'bank', $event)"
+                    style="cursor: pointer"
+                    [style.width.px]="columnWidths['bank-source']"
+                  >
+                    Source
+                    <span>{{ getSortIcon("creationMethod", "bank") }}</span>
+                    <div
+                      class="resizer"
+                      (mousedown)="onResizeStart($event, 'bank-source')"
+                    ></div>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  *ngFor="let t of filteredBankTransactions"
+                  [class.table-active]="selectedBankIds.has(t.id)"
+                  (click)="toggleBankSelection(t.id)"
+                  style="cursor: pointer"
+                >
+                  <td>
+                    <input
+                      type="checkbox"
+                      [checked]="selectedBankIds.has(t.id)"
+                    />
+                  </td>
+                  <td>{{ formatDate(t.date) }}</td>
+                  <td>
+                    {{ t.description }}
+                    <button
+                      *ngIf="t.creationMethod === 'manual'"
+                      class="btn btn-sm btn-outline-danger py-0 px-1 float-right"
+                      (click)="deleteTransaction(t.id, $event)"
+                      title="Delete Manual Adjustment"
+                    >
+                      &times;
+                    </button>
+                  </td>
+                  <td class="text-right">{{ t.amount | currency }}</td>
+                  <!-- Dynamic Data -->
+                  <td *ngFor="let col of bankTemplate?.columns">
+                    {{ t.customData ? t.customData[col.name] : "" }}
+                  </td>
+                  <td>{{ t.creationMethod | titlecase }}</td>
+                </tr>
+                <tr *ngIf="filteredBankTransactions.length === 0">
+                  <td colspan="7" class="text-center">
+                    No unmatched transactions found
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div *ngIf="viewMode === 'matched'">
+      <div class="row mb-3">
+        <div class="col-md-12">
+          <h3>Matched Transactions</h3>
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <input
+              type="text"
+              class="form-control w-50"
+              placeholder="Search Matched Transactions..."
+              [(ngModel)]="matchedFilter"
+              (ngModelChange)="applyMatchedFilter()"
+            />
+            <button
+              class="btn btn-danger"
+              (click)="unmatchSelected()"
+              [disabled]="selectedMatchIds.size === 0"
+            >
+              Unmatch Selected ({{ selectedMatchIds.size }})
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div *ngFor="let group of filteredMatchedGroups" class="card mb-3">
+        <div class="card-header">
+          <div class="form-check">
+            <input
+              class="form-check-input"
+              type="checkbox"
+              [checked]="selectedMatchIds.has(group[0].matchId)"
+              (change)="toggleMatchSelection(group[0].matchId)"
+              id="check{{ group[0].matchId }}"
+            />
+            <label class="form-check-label" for="check{{ group[0].matchId }}">
+              Select Group
+            </label>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="row">
+            <div class="col-md-10">
+              <table class="table table-sm">
+                <thead>
+                  <tr>
+                    <th
+                      [style.width.px]="columnWidths['matched-source']"
+                      style="position: relative"
+                    >
+                      Source
+                      <div
+                        class="resizer"
+                        (mousedown)="onResizeStart($event, 'matched-source')"
+                      ></div>
+                    </th>
+                    <th
+                      [style.width.px]="columnWidths['matched-date']"
+                      style="position: relative"
+                    >
+                      Date
+                      <div
+                        class="resizer"
+                        (mousedown)="onResizeStart($event, 'matched-date')"
+                      ></div>
+                    </th>
+                    <th
+                      [style.width.px]="columnWidths['matched-description']"
+                      style="position: relative"
+                    >
+                      Description
+                      <div
+                        class="resizer"
+                        (mousedown)="
+                          onResizeStart($event, 'matched-description')
+                        "
+                      ></div>
+                    </th>
+                    <th
+                      [style.width.px]="columnWidths['matched-amount']"
+                      style="position: relative"
+                    >
+                      Amount
+                      <div
+                        class="resizer"
+                        (mousedown)="onResizeStart($event, 'matched-amount')"
+                      ></div>
+                    </th>
+                    <th
+                      [style.width.px]="columnWidths['matched-remark1']"
+                      style="position: relative"
+                    >
+                      Remark 1
+                      <div
+                        class="resizer"
+                        (mousedown)="onResizeStart($event, 'matched-remark1')"
+                      ></div>
+                    </th>
+                    <th
+                      [style.width.px]="columnWidths['matched-remark2']"
+                      style="position: relative"
+                    >
+                      Remark 2
+                      <div
+                        class="resizer"
+                        (mousedown)="onResizeStart($event, 'matched-remark2')"
+                      ></div>
+                    </th>
+                    <th
+                      [style.width.px]="columnWidths['matched-remark3']"
+                      style="position: relative"
+                    >
+                      Remark 3
+                      <div
+                        class="resizer"
+                        (mousedown)="onResizeStart($event, 'matched-remark3')"
+                      ></div>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr *ngFor="let t of group">
+                    <td>{{ t.source | titlecase }}</td>
+                    <td>{{ formatDate(t.date) }}</td>
+                    <td>{{ t.description }}</td>
+                    <td class="text-right">{{ t.amount | currency }}</td>
+                    <td>{{ t.remark1 }}</td>
+                    <td>{{ t.remark2 }}</td>
+                    <td>{{ t.remark3 }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="col-md-2 text-right">
+              <button
+                class="btn btn-danger btn-sm"
+                (click)="unmatch(group[0].matchId)"
+              >
+                Unmatch
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div *ngIf="filteredMatchedGroups.length === 0" class="text-center">
+        No matched transactions found.
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Save Report Modal -->
+<div
+  class="modal"
+  tabindex="-1"
+  role="dialog"
+  [style.display]="showSaveReportModal ? 'block' : 'none'"
+  style="background: rgba(0, 0, 0, 0.5)"
+>
+  <div class="modal-dialog" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Save Reconciliation Snapshot</h5>
+        <button type="button" class="close" (click)="closeSaveReportModal()">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>Reconciliation Date</label>
+          <input type="date" class="form-control" [(ngModel)]="reportDate" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button
+          type="button"
+          class="btn btn-primary"
+          (click)="saveReconciliation()"
+        >
+          Save
+        </button>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          (click)="closeSaveReportModal()"
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Import Details Modal -->
+<div
+  class="modal"
+  tabindex="-1"
+  role="dialog"
+  [style.display]="selectedImport ? 'block' : 'none'"
+  style="background: rgba(0, 0, 0, 0.5)"
+>
+  <div class="modal-dialog" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Import Details</h5>
+        <button type="button" class="close" (click)="closeImportDetails()">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body" *ngIf="selectedImport">
+        <p><strong>Import ID:</strong> {{ selectedImport.id }}</p>
+        <p><strong>Source:</strong> {{ selectedImport.source | titlecase }}</p>
+        <p><strong>Transactions:</strong> {{ selectedImport.count }}</p>
+      </div>
+      <div class="modal-footer">
+        <button
+          type="button"
+          class="btn btn-danger"
+          (click)="deleteImport(selectedImport.id)"
+        >
+          Remove All Entries
+        </button>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          (click)="closeImportDetails()"
+        >
+          Close
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
